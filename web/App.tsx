@@ -1045,58 +1045,175 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<Uint8Array | null>(null);
+  const [pendingName, setPendingName] = useState("");
   const month = yearMonthContaining(nowIso());
   return (
-    <div className="card">
-      <h2>Settings</h2>
-      <p>The PIN stays hashed on unlock. The ledger is stored in your Supabase database.</p>
-      <label className="split"><span>Show sample data</span><input type="checkbox" checked={session.state.settings.demoModeEnabled} onChange={async (event) => { session.setDemoMode(event.target.checked); await session.persist(); refresh(); }} /></label>
-      <input value={category} onChange={(event) => setCategory(event.target.value)} placeholder="Custom category" />
-      <button className="primary" onClick={async () => { if (!category.trim()) return; session.addCustomCategory(category, "consumption"); setCategory(""); await session.persist(); refresh(); }}>Add category</button>
-      <button className="primary" onClick={() => downloadText(`MyMoneyTracker-${yearMonthLabel(month)}.csv`, exportTransactionsCSV(session.repository.all().filter((txn) => yearMonthContains(month, txn.transactionDate))), "text/csv")}>Export this month</button>
-      <button className="primary" onClick={onImport}>Import CSV, Excel, or PDF</button>
-      <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Backup password, 12+ characters" />
-      <input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat backup password" />
-      <button className="primary" onClick={async () => {
-        if (password !== confirm) { setMessage("The backup passwords do not match."); return; }
-        try {
-          const archive = await session.exportEncrypted(password);
-          downloadText("MyMoneyTracker-backup.llbackup", utf8Text(archive), "application/json");
-          setPassword("");
-          setConfirm("");
-          setMessage("Encrypted backup downloaded. The password is not stored.");
-        } catch (reason) {
-          setMessage(reason instanceof Error ? reason.message : "Backup failed.");
-        }
-      }}>Download encrypted backup</button>
-      <input type="file" onChange={async (event) => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        setPending(utf8Bytes(await file.text()));
-        setMessage("Enter the password, then add or replace.");
-      }} />
-      <button className="primary" disabled={!pending || password.length < 12} onClick={async () => {
-        if (!pending) return;
-        try {
-          await session.restore(pending, password, false);
-          setMessage("New records were added. Existing records were left as they were.");
-          refresh();
-        } catch (reason) {
-          setMessage(reason instanceof Error ? reason.message : "Restore failed.");
-        }
-      }}>Add records that are not already here</button>
-      <button className="primary danger" disabled={!pending || password.length < 12} onClick={async () => {
-        if (!pending || !window.confirm("Replace the ledger on this computer?")) return;
-        try {
-          await session.restore(pending, password, true);
-          setMessage("The local ledger was replaced.");
-          refresh();
-        } catch (reason) {
-          setMessage(reason instanceof Error ? reason.message : "Replace failed.");
-        }
-      }}>Replace data on this computer</button>
-      <button className="primary" onClick={() => void onLock()}>Lock</button>
-      {message ? <p>{message}</p> : null}
+    <div className="settings-stack">
+      <div className="card">
+        <h2>Settings</h2>
+        <p className="settings-hint">Your account is signed in and your ledger syncs to Supabase.</p>
+        <label className="settings-toggle">
+          <div>
+            <strong>Show sample data</strong>
+            <span>Include built-in demo transactions alongside your own entries.</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={session.state.settings.demoModeEnabled}
+            onChange={async (event) => {
+              session.setDemoMode(event.target.checked);
+              await session.persist();
+              refresh();
+            }}
+          />
+        </label>
+        <div className="settings-field">
+          <label htmlFor="custom-category-input">Add custom category</label>
+          <div className="settings-inline">
+            <input
+              id="custom-category-input"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              placeholder="e.g. Subscriptions, Pets, Books"
+            />
+            <button
+              className="primary"
+              onClick={async () => {
+                if (!category.trim()) return;
+                session.addCustomCategory(category, "consumption");
+                setCategory("");
+                await session.persist();
+                refresh();
+              }}
+            >
+              Add category
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 className="settings-section-title">Import &amp; Export</h3>
+        <p className="settings-hint">Import a bank statement or export {yearMonthLabel(month)} as a CSV spreadsheet.</p>
+        <div className="settings-grid-2">
+          <button className="primary" onClick={onImport}>Import CSV, Excel, or PDF</button>
+          <button
+            className="btn-secondary"
+            onClick={() => downloadText(`MyMoneyTracker-${yearMonthLabel(month)}.csv`, exportTransactionsCSV(session.repository.all().filter((txn) => yearMonthContains(month, txn.transactionDate))), "text/csv")}
+          >
+            Export {yearMonthLabel(month)} CSV
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 className="settings-section-title">Encrypted Backup &amp; Restore</h3>
+        <p className="settings-hint">Backups are encrypted with a passphrase (12+ characters) that is never stored.</p>
+        <div className="settings-grid-2">
+          <div className="settings-field">
+            <label htmlFor="backup-pass">Backup passphrase</label>
+            <input
+              id="backup-pass"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="At least 12 characters"
+            />
+          </div>
+          <div className="settings-field">
+            <label htmlFor="backup-pass-confirm">Repeat passphrase</label>
+            <input
+              id="backup-pass-confirm"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(event) => setConfirm(event.target.value)}
+              placeholder="Confirm passphrase"
+            />
+          </div>
+        </div>
+        <button
+          className="primary"
+          onClick={async () => {
+            if (password !== confirm) { setMessage("The backup passphrases do not match."); return; }
+            try {
+              const archive = await session.exportEncrypted(password);
+              downloadText("MyMoneyTracker-backup.llbackup", utf8Text(archive), "application/json");
+              setPassword("");
+              setConfirm("");
+              setMessage("Encrypted backup downloaded. The passphrase is not stored.");
+            } catch (reason) {
+              setMessage(reason instanceof Error ? reason.message : "Backup failed.");
+            }
+          }}
+        >
+          Download encrypted backup
+        </button>
+
+        <hr className="settings-divider" />
+
+        <div className="settings-field">
+          <label htmlFor="backup-file-input">Restore from backup file{pendingName ? ` (${pendingName})` : ""}</label>
+          <input
+            id="backup-file-input"
+            type="file"
+            accept=".llbackup,.json"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              setPending(utf8Bytes(await file.text()));
+              setPendingName(file.name);
+              setMessage("Enter the backup passphrase above, then choose Merge or Replace.");
+            }}
+          />
+        </div>
+        <div className="settings-grid-2">
+          <button
+            className="btn-secondary"
+            disabled={!pending || password.length < 12}
+            onClick={async () => {
+              if (!pending) return;
+              try {
+                await session.restore(pending, password, false);
+                setMessage("New records were added. Existing records were left as they were.");
+                refresh();
+              } catch (reason) {
+                setMessage(reason instanceof Error ? reason.message : "Restore failed.");
+              }
+            }}
+          >
+            Merge new records
+          </button>
+          <button
+            className="primary danger"
+            disabled={!pending || password.length < 12}
+            onClick={async () => {
+              if (!pending || !window.confirm("Replace all existing ledger data with this backup?")) return;
+              try {
+                await session.restore(pending, password, true);
+                setMessage("Ledger data was replaced from backup.");
+                refresh();
+              } catch (reason) {
+                setMessage(reason instanceof Error ? reason.message : "Replace failed.");
+              }
+            }}
+          >
+            Replace all data
+          </button>
+        </div>
+        {message ? <p className="settings-msg">{message}</p> : null}
+      </div>
+
+      <div className="card">
+        <div className="settings-account-row">
+          <div>
+            <h3 className="settings-section-title">Session</h3>
+            <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out and lock your ledger on this device.</p>
+          </div>
+          <button className="primary" onClick={() => void onLock()}>Sign out</button>
+        </div>
+      </div>
     </div>
   );
 }

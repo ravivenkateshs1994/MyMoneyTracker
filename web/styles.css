@@ -426,9 +426,139 @@ input:focus, select:focus, textarea:focus {
 }
 .dropzone strong { display: block; color: var(--ink); }
 
+.settings-stack {
+  display: grid;
+  gap: 14px;
+}
+.settings-stack .card {
+  margin-bottom: 0;
+}
+.settings-section-title {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.settings-hint {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-muted);
+  margin-bottom: 14px;
+  cursor: pointer;
+}
+.settings-toggle strong {
+  display: block;
+  font-size: 14px;
+  color: var(--ink);
+}
+.settings-toggle span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.settings-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--navy);
+  flex: none;
+}
+.settings-inline {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.settings-inline input {
+  margin: 0;
+  flex: 1;
+}
+.settings-inline button {
+  width: auto;
+  margin: 0;
+  padding: 0 20px;
+  white-space: nowrap;
+}
+.settings-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.settings-grid-2 button,
+.settings-grid-2 input {
+  margin: 0;
+}
+.settings-field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin-bottom: 6px;
+}
+.settings-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
+}
+.btn-secondary {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  padding: 10px 16px;
+}
+.btn-secondary:hover {
+  background: var(--surface-muted);
+}
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.settings-msg {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--peri-soft);
+  border: 1px solid var(--peri-border);
+  color: var(--peri);
+  font-size: 13px;
+  font-weight: 600;
+}
+.settings-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.settings-account-row button {
+  width: auto;
+  margin: 0;
+  padding: 10px 22px;
+  white-space: nowrap;
+}
+
 @media (max-width: 720px) {
   .brand-name { display: none; }
   .tab { padding: 8px 8px; font-size: 12px; }
   .shell { padding-top: 86px; }
   .lockpill { padding: 8px 10px; }
+  .settings-grid-2 { grid-template-columns: 1fr; }
+  .settings-inline { flex-direction: column; }
+  .settings-inline button { width: 100%; min-height: 44px; }
+  .settings-account-row { flex-direction: column; align-items: stretch; }
 }
