@@ -1215,6 +1215,10 @@ input:focus, select:focus, textarea:focus {
   .desktop-wrap-btn { display: none; }
   .page-head .monthnav { width: 100%; }
   .page-head .monthnav .monthpick { flex: 1; min-width: 0; }
+  .weekwrap { gap: 4px; }
+  .weekwrap .iconbtn { width: 32px; height: 32px; }
+  .week { gap: 2px; }
+  .day { width: 32px; height: 32px; font-size: 13px; }
   .empty-state .primary { width: 100%; max-width: 260px !important; }
   .mobile-wrap-btn {
     display: inline-grid;
