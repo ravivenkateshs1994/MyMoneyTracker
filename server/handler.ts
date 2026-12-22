@@ -1,5 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import { startOfIndiaDay } from "../src/core/calendar";
+import { CategoryCatalog } from "../src/core/category";
 import { normalizeLedger } from "../src/core/ledger";
+import { IngestionPipeline } from "../src/core/pipeline";
+import {
+  InMemoryMerchantCategoryStore,
+  InMemoryOwnAccountRegistry,
+  InMemoryReviewQueue,
+  InMemoryTransactionRepository,
+} from "../src/core/stores";
 import type { PersonalLedgerState } from "../src/core/types";
 import {
   hashPassword,
@@ -13,6 +23,7 @@ import {
 } from "./auth";
 import { createUser, findUserByUsername, hasAnyUser, readLedger, updateUserTotp, writeLedger } from "./db";
 import { loadEnv } from "./env";
+import { parseIngestText } from "./smsParser";
 import { generateTotpSecret, totpOtpAuthUri, verifyTotpCode } from "./totp";
 
 loadEnv();
@@ -218,6 +229,77 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const incoming = normalizeLedger((await readJsonBody(req)) as PersonalLedgerState);
       await writeLedger(incoming);
       send(res, 200, { ok: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/ingest" && req.method === "POST") {
+      const configured = process.env.INGEST_TOKEN?.trim();
+      if (!configured) {
+        send(res, 503, { error: "Set INGEST_TOKEN in your environment variables to enable Shortcuts/SMS ingest." });
+        return true;
+      }
+      const authHeader = String(req.headers.authorization ?? "");
+      const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const provided = bearer || String(req.headers["x-ingest-token"] ?? "").trim();
+      const a = Buffer.from(provided);
+      const b = Buffer.from(configured);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) {
+        send(res, 401, { error: "Invalid ingest token." });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { text?: string };
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      if (!text) {
+        send(res, 400, { error: "Missing 'text' in request body." });
+        return true;
+      }
+      const state = await readLedger();
+      const parsed = parseIngestText(text, state.categories);
+      if (!parsed) {
+        send(res, 422, { error: "Could not parse an amount/payment from the message." });
+        return true;
+      }
+      const dayKey = startOfIndiaDay(parsed.transactionDate);
+      const duplicate = state.transactions.some(
+        (txn) =>
+          txn.amountPaise === parsed.amountPaise &&
+          txn.merchant.toLowerCase() === parsed.merchant.toLowerCase() &&
+          startOfIndiaDay(txn.transactionDate) === dayKey,
+      );
+      if (duplicate) {
+        send(res, 200, { ok: true, added: false, duplicate: true, transaction: parsed });
+        return true;
+      }
+      const repository = new InMemoryTransactionRepository();
+      repository.replaceAll(state.transactions);
+      const learning = new InMemoryMerchantCategoryStore();
+      learning.replace(state.merchantCorrections);
+      const accounts = new InMemoryOwnAccountRegistry();
+      accounts.replace(state.ownAccounts);
+      const reviews = new InMemoryReviewQueue();
+      const pipeline = new IngestionPipeline({
+        catalog: new CategoryCatalog(state.categories.length > 0 ? state.categories : CategoryCatalog.standard().categories),
+        learning,
+        accounts,
+        repository,
+        reviewQueue: reviews,
+      });
+      const outcome = pipeline.ingestManual({
+        amountPaise: parsed.amountPaise,
+        currencyCode: "INR",
+        merchant: parsed.merchant,
+        categoryID: parsed.categoryID,
+        transactionType: parsed.transactionType,
+        paymentMethod: parsed.paymentMethod,
+        transactionDate: parsed.transactionDate,
+        notes: parsed.notes,
+      });
+      if (outcome.kind === "rejected") {
+        send(res, 422, { error: outcome.reason });
+        return true;
+      }
+      await writeLedger({ ...state, transactions: repository.all() });
+      send(res, 200, { ok: true, added: true, transaction: parsed });
       return true;
     }
 
