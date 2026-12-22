@@ -201,9 +201,17 @@ p { color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 6px 0; }
   border-radius: 50%;
   background: var(--surface);
   color: var(--ink);
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
+  line-height: 0;
+  flex: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.iconbtn svg {
+  display: block;
   flex: none;
 }
 .avatar { background: var(--peri-soft); color: var(--peri); font-weight: 700; border-color: var(--peri-border); }
@@ -995,11 +1003,11 @@ input:focus, select:focus, textarea:focus {
 .page-head h1 { margin: 0; }
 .monthnav .iconbtn {
   flex: none;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  font-size: 18px;
-  line-height: 1;
+  line-height: 0;
 }
 .monthnav .monthpick {
   padding: 8px 14px;
