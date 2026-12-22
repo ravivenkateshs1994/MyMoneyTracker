@@ -99,7 +99,12 @@ export default function App() {
       />
     );
   }
-  return <Shell session={session} username={username} tick={tick} refresh={refresh} onLock={async () => { await lockApp(); setUnlocked(false); setUsername(null); setSession(null); }} />;
+  const reloadLedger = async () => {
+    const fresh = await LedgerSession.open();
+    setSession(fresh);
+    refresh();
+  };
+  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setUnlocked(false); setUsername(null); setSession(null); }} />;
 }
 
 function BrandMark() {
@@ -242,7 +247,7 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
   );
 }
 
-function Shell({ session, username, tick, refresh, onLock }: { session: LedgerSession; username: string | null; tick: number; refresh: () => void; onLock: () => Promise<void> }) {
+function Shell({ session, username, tick, refresh, onReload, onLock }: { session: LedgerSession; username: string | null; tick: number; refresh: () => void; onReload: () => Promise<void>; onLock: () => Promise<void> }) {
   const [tab, setTab] = useState<Tab>("home");
   const [adding, setAdding] = useState(false);
   const [planPage, setPlanPage] = useState<PlanPage>("hub");
@@ -322,6 +327,7 @@ function Shell({ session, username, tick, refresh, onLock }: { session: LedgerSe
             session={session}
             username={username}
             refresh={refresh}
+            onReload={onReload}
             onNotify={notify}
             onAdd={() => setAdding(true)}
             onOpenPlan={(page) => { setPlanPage(page); setTab("plan"); }}
@@ -398,11 +404,12 @@ function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: numb
   );
 }
 
-function HomeScreen({ session, username, refresh, onNotify, onAdd, onOpenPlan, onWrap }: { session: LedgerSession; username: string | null; refresh: () => void; onNotify: (msg: string) => void; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: () => void }) {
+function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onOpenPlan, onWrap }: { session: LedgerSession; username: string | null; refresh: () => void; onReload: () => Promise<void>; onNotify: (msg: string) => void; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: () => void }) {
   const today = nowIso();
   const [weekShift, setWeekShift] = useState(0);
   const [selectedIso, setSelectedIso] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
   const days = weekDays(addDays(today, weekShift * 7));
   const focusIso = selectedIso && days.some((iso) => startOfIndiaDay(iso) === startOfIndiaDay(selectedIso))
     ? selectedIso
@@ -433,7 +440,27 @@ function HomeScreen({ session, username, refresh, onNotify, onAdd, onOpenPlan, o
   return (
     <>
       <div className="topbar">
-        <div className="grow kicker">{weekday}, {parts.day} {MONTHS[parts.month - 1]} {parts.year}</div>
+        <div className="grow kicker date-row">
+          <span>{weekday}, {parts.day} {MONTHS[parts.month - 1]} {parts.year}</span>
+          <button
+            type="button"
+            className={`date-refresh ${reloading ? "spin" : ""}`}
+            aria-label="Refresh payments for this date"
+            title="Refresh latest payments"
+            disabled={reloading}
+            onClick={async () => {
+              setReloading(true);
+              try {
+                await onReload();
+                onNotify(`Refreshed ${parts.day} ${MONTHS[parts.month - 1]}`);
+              } finally {
+                setReloading(false);
+              }
+            }}
+          >
+            <RepeatIcon size={13} />
+          </button>
+        </div>
         <button className="iconbtn desktop-wrap-btn" onClick={onWrap} aria-label="Weekly wrap" title="Weekly wrap">
           <SparklesIcon size={16} />
         </button>
@@ -1501,6 +1528,7 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<Uint8Array | null>(null);
   const [pendingName, setPendingName] = useState("");
+  const [categoryMessage, setCategoryMessage] = useState("");
   const month = yearMonthContaining(nowIso());
   return (
     <div className="settings-stack">
@@ -1544,6 +1572,36 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
               Add category
             </button>
           </div>
+        </div>
+        <div className="settings-field" style={{ marginTop: 14 }}>
+          <label>Your categories</label>
+          {session.state.categories.some((item) => item.isCustom) ? (
+            <div className="wrap">
+              {session.state.categories.filter((item) => item.isCustom).map((item) => (
+                <span key={item.id} className="removable-chip">
+                  {item.name}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.name}`}
+                    title={`Remove ${item.name}`}
+                    onClick={async () => {
+                      if (!window.confirm(`Remove the "${item.name}" category?`)) return;
+                      const problem = session.deleteCustomCategory(item.id);
+                      if (problem) { setCategoryMessage(problem); return; }
+                      setCategoryMessage(`Removed "${item.name}".`);
+                      await session.persist();
+                      refresh();
+                    }}
+                  >
+                    <XIcon size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="settings-hint" style={{ margin: 0 }}>No custom categories yet. Built-in categories can't be removed.</p>
+          )}
+          {categoryMessage ? <p className="settings-msg">{categoryMessage}</p> : null}
         </div>
       </div>
 
@@ -1886,11 +1944,20 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
   ];
 
   const current = slides[Math.min(step, slides.length - 1)];
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = window.setInterval(() => {
+      setStep((v) => (v + 1) % slides.length);
+    }, 7000);
+    return () => window.clearInterval(timer);
+  }, [paused, slides.length, step]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "ArrowRight") setStep((v) => Math.min(slides.length - 1, v + 1));
-      if (event.key === "ArrowLeft") setStep((v) => Math.max(0, v - 1));
+      if (event.key === "ArrowRight") setStep((v) => (v + 1) % slides.length);
+      if (event.key === "ArrowLeft") setStep((v) => (v - 1 + slides.length) % slides.length);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1898,16 +1965,23 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
 
   return (
     <div className="sheet" onClick={onClose}>
-      <div className={`panel story-card ${current.theme}`} onClick={(event) => event.stopPropagation()}>
+      <div
+        className={`panel story-card ${current.theme}`}
+        onClick={(event) => event.stopPropagation()}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+      >
         <div className="story-progress" role="tablist" aria-label="Weekly wrap slides">
           {slides.map((item, index) => (
             <button
               key={item.tag}
               type="button"
               aria-label={`Slide ${index + 1}: ${item.tag}`}
-              className={`story-seg ${index < step ? "done" : index === step ? "active" : ""}`}
+              className={`story-seg ${index < step ? "done" : index === step ? "active" : ""} ${paused ? "paused" : ""}`}
               onClick={() => setStep(index)}
-            />
+            >
+              {index === step ? <span key={step} className="story-seg-fill" /> : null}
+            </button>
           ))}
         </div>
 
@@ -1924,28 +1998,34 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
           {current.extra ?? null}
         </div>
 
-        <div className="story-actions">
+        <div className="story-carousel">
           <button
             type="button"
-            className="story-nav-btn"
-            disabled={step === 0}
-            onClick={() => setStep((v) => Math.max(0, v - 1))}
+            className="story-arrow"
+            aria-label="Previous slide"
+            onClick={() => setStep((v) => (v - 1 + slides.length) % slides.length)}
           >
-            ‹ Back
+            <ChevronLeftIcon size={18} />
           </button>
-          {step < slides.length - 1 ? (
-            <button
-              type="button"
-              className="story-nav-btn primary-story"
-              onClick={() => setStep((v) => Math.min(slides.length - 1, v + 1))}
-            >
-              Next ›
-            </button>
-          ) : (
-            <button type="button" className="story-nav-btn primary-story" onClick={onClose}>
-              Done
-            </button>
-          )}
+          <div className="story-dots" role="tablist" aria-label="Slide indicators">
+            {slides.map((item, index) => (
+              <button
+                key={item.tag}
+                type="button"
+                aria-label={`Go to ${item.tag}`}
+                className={`story-dot ${index === step ? "active" : ""}`}
+                onClick={() => setStep(index)}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            className="story-arrow"
+            aria-label="Next slide"
+            onClick={() => setStep((v) => (v + 1) % slides.length)}
+          >
+            <ChevronRightIcon size={18} />
+          </button>
         </div>
       </div>
     </div>
