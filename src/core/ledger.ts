@@ -8,7 +8,7 @@ import type {
   RestorePreview,
   Transaction,
 } from "./types";
-import { LEDGER_EDITION, LEDGER_SCHEMA_VERSION } from "./types";
+import { LEDGER_EDITION, LEDGER_SCHEMA_VERSION, LEGACY_LEDGER_EDITION } from "./types";
 
 export class PersonalLedgerError extends Error {
   code: "unsupportedSchema" | "unsupportedEdition" | "unsupportedCurrency" | "invalidPayload";
@@ -44,15 +44,51 @@ export function emptyLedger(exportedAt: string): PersonalLedgerState {
     settings: defaultSettings(),
     ownAccounts: [],
     recurringRules: [],
+    creditCards: [],
+    emis: [],
+    bills: [],
+    splitGroups: [],
+    splitExpenses: [],
+    lentBorrowed: [],
+    incomeSources: [],
+    trips: [],
+  };
+}
+
+export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState {
+  const base = emptyLedger(state.exportedAt || new Date().toISOString());
+  return {
+    ...base,
+    ...state,
+    categories: state.categories?.length ? state.categories : base.categories,
+    recurringRules: state.recurringRules ?? [],
+    creditCards: state.creditCards ?? [],
+    emis: state.emis ?? [],
+    bills: state.bills ?? [],
+    splitGroups: state.splitGroups ?? [],
+    splitExpenses: state.splitExpenses ?? [],
+    transactions: state.transactions ?? [],
+    reviewItems: state.reviewItems ?? [],
+    merchantCorrections: state.merchantCorrections ?? [],
+    budgets: state.budgets ?? [],
+    goals: state.goals ?? [],
+    ownAccounts: state.ownAccounts ?? [],
+    settings: {
+      ...base.settings,
+      ...state.settings,
+      edition: state.settings?.edition === LEGACY_LEDGER_EDITION || !state.settings?.edition ? LEDGER_EDITION : state.settings.edition,
+    },
+    edition: state.edition === LEGACY_LEDGER_EDITION || !state.edition ? LEDGER_EDITION : state.edition,
   };
 }
 
 export function validatePersonalEdition(state: PersonalLedgerState): PersonalLedgerState {
+  state = normalizeLedger(state);
   if (state.schemaVersion !== LEDGER_SCHEMA_VERSION) {
     throw new PersonalLedgerError("unsupportedSchema", "This backup was written by a different ledger version.");
   }
   if (state.edition !== LEDGER_EDITION || state.settings.edition !== LEDGER_EDITION) {
-    throw new PersonalLedgerError("unsupportedEdition", "This backup is not a personal iPhone ledger.");
+    throw new PersonalLedgerError("unsupportedEdition", "This backup is not a personal ledger.");
   }
   if (state.settings.currencyCode !== "INR") {
     throw new PersonalLedgerError("unsupportedCurrency", "This personal edition keeps amounts in INR only.");
@@ -172,8 +208,17 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
     if (!recurringIDs.has(rule.id)) recurringRules.push(rule);
   }
 
+  const creditCards = mergeById(current.creditCards, incoming.creditCards);
+  const emis = mergeById(current.emis, incoming.emis);
+  const bills = mergeById(current.bills, incoming.bills);
+  const splitGroups = mergeById(current.splitGroups, incoming.splitGroups);
+  const splitExpenses = mergeById(current.splitExpenses, incoming.splitExpenses);
+
   const corrections = [...current.merchantCorrections];
   const correctionKeys = new Set(corrections.map((item) => item.merchantKey));
+  const lentBorrowed = mergeById(current.lentBorrowed, incoming.lentBorrowed);
+  const incomeSources = mergeById(current.incomeSources, incoming.incomeSources);
+  const trips = mergeById(current.trips, incoming.trips);
   for (const correction of incoming.merchantCorrections) {
     if (!correctionKeys.has(correction.merchantKey)) corrections.push(correction);
   }
@@ -204,7 +249,24 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
     settings: current.settings,
     ownAccounts: accounts,
     recurringRules,
+    creditCards,
+    emis,
+    bills,
+    splitGroups,
+    splitExpenses,
+    lentBorrowed,
+    incomeSources,
+    trips,
   };
+}
+
+function mergeById<T extends { id: string }>(current: T[] | undefined, incoming: T[] | undefined): T[] {
+  const rows = [...(current ?? [])];
+  const ids = new Set(rows.map((item) => item.id));
+  for (const item of incoming ?? []) {
+    if (!ids.has(item.id)) rows.push(item);
+  }
+  return rows;
 }
 
 export function previewRestore(current: PersonalLedgerState, incoming: PersonalLedgerState): RestorePreview {

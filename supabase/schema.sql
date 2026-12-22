@@ -1,0 +1,15 @@
+-- Run this in the Supabase SQL editor for your project.
+
+create table if not exists public.mymoneytracker (
+  id smallint primary key check (id = 1),
+  ledger jsonb not null,
+  pin_salt_hex text,
+  pin_hash_hex text,
+  pin_iterations integer,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.mymoneytracker enable row level security;
+
+-- No policies on purpose. The local Node server uses the service role key,
+-- which bypasses RLS. The anon key cannot read or write this table.

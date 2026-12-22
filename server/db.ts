@@ -1,0 +1,113 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { emptyLedger, normalizeLedger } from "../src/core/ledger";
+import type { PersonalLedgerState } from "../src/core/types";
+import { loadEnv } from "./env";
+import type { PinRecord } from "./pin";
+
+const ROW_ID = 1;
+
+interface TrackerRow {
+  id: number;
+  ledger: PersonalLedgerState;
+  pin_salt_hex: string | null;
+  pin_hash_hex: string | null;
+  pin_iterations: number | null;
+  updated_at: string;
+}
+
+let client: SupabaseClient | null = null;
+
+function supabase(): SupabaseClient {
+  loadEnv();
+  if (client) return client;
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) {
+    throw new Error(
+      "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in a .env file in this folder. Copy .env.example and paste the values from the Supabase project settings.",
+    );
+  }
+  client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  return client;
+}
+
+async function readRow(): Promise<TrackerRow | null> {
+  const { data, error } = await supabase().from("mymoneytracker").select("*").eq("id", ROW_ID).maybeSingle();
+  if (error) throw new Error(`Supabase could not be read: ${error.message}`);
+  return (data as TrackerRow | null) ?? null;
+}
+
+export async function readLedger(): Promise<PersonalLedgerState> {
+  const row = await readRow();
+  if (!row?.ledger) return emptyLedger(new Date().toISOString());
+  return normalizeLedger(row.ledger);
+}
+
+export async function writeLedger(state: PersonalLedgerState): Promise<void> {
+  const row = await readRow();
+  const { error } = await supabase().from("mymoneytracker").upsert({
+    id: ROW_ID,
+    ledger: normalizeLedger(state),
+    pin_salt_hex: row?.pin_salt_hex ?? null,
+    pin_hash_hex: row?.pin_hash_hex ?? null,
+    pin_iterations: row?.pin_iterations ?? null,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Supabase could not save the ledger: ${error.message}`);
+}
+
+export async function readPin(): Promise<PinRecord | null> {
+  const row = await readRow();
+  if (!row?.pin_salt_hex || !row.pin_hash_hex || !row.pin_iterations) return null;
+  return { saltHex: row.pin_salt_hex, hashHex: row.pin_hash_hex, iterations: row.pin_iterations };
+}
+
+export async function writePin(pin: PinRecord): Promise<void> {
+  const row = await readRow();
+  const { error } = await supabase().from("mymoneytracker").upsert({
+    id: ROW_ID,
+    ledger: row?.ledger ?? emptyLedger(new Date().toISOString()),
+    pin_salt_hex: pin.saltHex,
+    pin_hash_hex: pin.hashHex,
+    pin_iterations: pin.iterations,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Supabase could not save the PIN: ${error.message}`);
+}
+
+/** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */
+export async function migrateSqliteIfNeeded(): Promise<void> {
+  const path = join(process.cwd(), "data", "mymoneytracker.sqlite");
+  if (!existsSync(path)) return;
+  const existing = await readRow();
+  const hasRemote =
+    existing != null &&
+    ((existing.ledger?.transactions?.length ?? 0) > 0 || existing.pin_hash_hex != null);
+  if (hasRemote) return;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path);
+  try {
+    const ledgerRow = db.prepare("SELECT json FROM ledger WHERE id = 1").get() as { json: string } | undefined;
+    const pinRow = db.prepare("SELECT salt_hex, hash_hex, iterations FROM pin WHERE id = 1").get() as
+      | { salt_hex: string; hash_hex: string; iterations: number }
+      | undefined;
+    if (!ledgerRow && !pinRow) return;
+    const ledger = ledgerRow
+      ? normalizeLedger(JSON.parse(ledgerRow.json) as PersonalLedgerState)
+      : emptyLedger(new Date().toISOString());
+    const { error } = await supabase().from("mymoneytracker").upsert({
+      id: ROW_ID,
+      ledger,
+      pin_salt_hex: pinRow?.salt_hex ?? null,
+      pin_hash_hex: pinRow?.hash_hex ?? null,
+      pin_iterations: pinRow?.iterations ?? null,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(`Could not copy the old SQLite ledger into Supabase: ${error.message}`);
+    process.stdout.write("Copied the old SQLite ledger into Supabase. The sqlite file was left in place.\n");
+  } finally {
+    db.close();
+  }
+}

@@ -1,41 +1,12 @@
-# dependencies
 node_modules/
-
-# Expo
-.expo/
 dist/
-web-build/
-expo-env.d.ts
-
-# Native
-.kotlin/
-*.orig.*
-*.jks
-*.p8
-*.p12
-*.key
-*.mobileprovision
-*.ipa
-/android
-/ios
-
-# Metro
-.metro-health-check*
-
-# debug
+coverage/
+*.tsbuildinfo
 npm-debug.*
 yarn-debug.*
 yarn-error.*
-
-# OS
 .DS_Store
 *.pem
-
-# local env
+.env
 .env*.local
-
-# typescript
-*.tsbuildinfo
-
-# tests
-coverage/
+data/

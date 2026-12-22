@@ -6,25 +6,25 @@
 npm install
 npm test
 npm run typecheck
-npm run web
+npm run dev
 ```
 
 The path `f:\LEARNING SPACE\Projects\MyMoneyTracker` contains a space. Quote it.
 
-`npm test` runs Jest against the TypeScript engine. It does not launch a phone or an emulator.
+`npm run dev` starts the local API on `127.0.0.1:8787` and the React app on `http://127.0.0.1:5173`.
 
-Do not describe the app as installed on a device unless that install actually happened.
+`npm test` runs Jest against the TypeScript engine. It does not publish the app.
 
-iOS packaging is Codemagic's job. `codemagic.yaml` produces an unsigned IPA. Signing stays on this PC with AltStore. See `INSTALLATION.md`.
+Do not bind the server to `0.0.0.0`. Do not put `.env`, the PIN, the Supabase service role key, or the backup password in git.
 
 ## Where to change behaviour
 
-- Message shapes: `src/core/parser.ts`.
 - Categories: `src/core/category.ts`.
 - What counts as spending: `src/core/accounting.ts`.
 - Totals and projections: `src/core/planning.ts`.
-- CSV columns: `src/data/csv.ts`.
+- CSV, Excel, and PDF statements: `src/data/csv.ts`, `src/data/excel.ts`, `src/data/pdf.ts`.
 - Backup merge: `src/core/ledger.ts`. Encryption: `src/data/backup.ts`.
-- Screens: `App.tsx`. Keep calls going through `LedgerSession`.
+- Local API and Supabase: `server/`. Schema: `supabase/schema.sql`.
+- Screens: `web/App.tsx`. Keep calls going through `LedgerSession`.
 
 Demo data is `src/core/demo.ts`. It loads only when Settings turns demo mode on. The default is off.

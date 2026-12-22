@@ -1,6 +1,7 @@
 import { makeYearMonth } from "../src/core/calendar";
 import { CategoryID } from "../src/core/category";
-import { addingNewRecords, emptyLedger, previewRestore, replacingAll } from "../src/core/ledger";
+import { addingNewRecords, emptyLedger, previewRestore, replacingAll, validatePersonalEdition } from "../src/core/ledger";
+import { LEDGER_EDITION } from "../src/core/types";
 import { makeOwnAccount } from "../src/core/ownAccount";
 import {
   backupHeader,
@@ -205,5 +206,14 @@ describe("Backup and restore", () => {
     const preview = previewRestore(emptyLedger(createdAt), incoming);
     expect(preview.missingLinksIfAdded).toBe(1);
     expect(preview.transactionsToAdd).toBe(1);
+  });
+
+  test("a legacy personal-iphone ledger is accepted and rewritten", () => {
+    const incoming = emptyLedger(createdAt);
+    incoming.edition = "personal-iphone";
+    incoming.settings.edition = "personal-iphone";
+    const validated = validatePersonalEdition(incoming);
+    expect(validated.edition).toBe(LEDGER_EDITION);
+    expect(validated.settings.edition).toBe(LEDGER_EDITION);
   });
 });

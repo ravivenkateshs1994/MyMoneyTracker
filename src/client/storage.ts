@@ -1,19 +1,38 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { emptyLedger } from "../core/ledger";
+import { emptyLedger, normalizeLedger } from "../core/ledger";
 import type { PersonalLedgerState } from "../core/types";
 
-const LEDGER_KEY = "mmt.personal.ledger.v1";
+const LEGACY_KEY = "mmt.personal.ledger.v1";
+
+async function api(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(path, { credentials: "include", ...init });
+}
 
 export async function loadLedger(): Promise<PersonalLedgerState> {
-  const raw = await AsyncStorage.getItem(LEDGER_KEY);
-  if (!raw) return emptyLedger(new Date().toISOString());
-  const parsed = JSON.parse(raw) as PersonalLedgerState;
-  if (!parsed || !Array.isArray(parsed.transactions)) {
-    throw new Error("The on-device ledger file could not be read. Nothing was sent to a server.");
+  const response = await api("/api/ledger");
+  if (response.status === 401) throw new Error("Unlock this ledger first.");
+  if (!response.ok) throw new Error("The Supabase ledger could not be opened.");
+  const parsed = normalizeLedger((await response.json()) as PersonalLedgerState);
+  if (parsed.transactions.length === 0 && typeof localStorage !== "undefined") {
+    const legacy = localStorage.getItem(LEGACY_KEY);
+    if (legacy) {
+      try {
+        const migrated = normalizeLedger(JSON.parse(legacy) as PersonalLedgerState);
+        await saveLedger(migrated);
+        localStorage.removeItem(LEGACY_KEY);
+        return migrated;
+      } catch {
+        return parsed.categories.length > 0 ? parsed : emptyLedger(new Date().toISOString());
+      }
+    }
   }
-  return parsed;
+  return parsed.categories.length > 0 ? parsed : emptyLedger(new Date().toISOString());
 }
 
 export async function saveLedger(state: PersonalLedgerState): Promise<void> {
-  await AsyncStorage.setItem(LEDGER_KEY, JSON.stringify(state));
+  const response = await api("/api/ledger", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(normalizeLedger(state)),
+  });
+  if (!response.ok) throw new Error("The Supabase ledger could not be saved.");
 }

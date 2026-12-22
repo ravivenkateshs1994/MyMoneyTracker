@@ -1,6 +1,6 @@
 import { makeYearMonth } from "../src/core/calendar";
 import { CategoryID } from "../src/core/category";
-import { commitCSV, exportTransactionsCSV, previewCSV, readyRowNumbers, refuseDocument } from "../src/data/csv";
+import { commitCSV, exportTransactionsCSV, previewCSV, readyRowNumbers } from "../src/data/csv";
 import {
   budgetProgress,
   detectSubscriptions,
@@ -10,7 +10,7 @@ import {
   recommendEmergencyFund,
 } from "../src/core/planning";
 import type { MonthlyBudget, MonthlyFigures } from "../src/core/types";
-import { confirmedOutcome, decemberFigures, makeTransaction, TestWorld, testDate } from "./support";
+import { decemberFigures, makeTransaction, TestWorld, testDate } from "./support";
 
 describe("Planning and import", () => {
   test("monthly figures, savings rate, and budget", () => {
@@ -183,7 +183,15 @@ describe("Planning and import", () => {
 
   test("CSV preview, commit, dedup, and unsupported documents", () => {
     const world = new TestWorld();
-    confirmedOutcome(world.ingest("INR 250.00 debited on 21-12-2026 to VPA swiggy@ybl (UPI Ref REF123456)."));
+    world.pipeline.ingestStatement({
+      rowNumber: 1,
+      date: testDate(2026, 12, 21),
+      narration: "SWIGGY",
+      debitPaise: 25_000,
+      creditPaise: null,
+      referenceID: "REF123456",
+      balancePaise: null,
+    });
     const csv = `Date,Narration,Debit,Credit,Ref
 2026-12-21,UPI/SWIGGY/REF123456,250.00,,REF123456
 2026-12-01,SALARY ACME,,80000.00,SAL123456
@@ -220,8 +228,5 @@ describe("Planning and import", () => {
     expect(quoted).toContain("amount_paise");
     expect(quoted).toContain("25000");
     expect(quoted).not.toContain("9999888877776666");
-
-    expect(() => refuseDocument("pdf")).toThrow(/CSV/);
-    expect(() => refuseDocument("xlsx")).toThrow(/CSV/);
   });
 });

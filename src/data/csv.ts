@@ -2,7 +2,8 @@ import { parseBankDate } from "../core/dateParser";
 import { indiaParts } from "../core/calendar";
 import { parsePaise } from "../core/money";
 import type { IngestionPipeline } from "../core/pipeline";
-import type { ColumnMapping, DocumentImportFormat, StatementPreview, StatementPreviewRow, StatementRow, Transaction } from "../core/types";
+import { parseStatementLines } from "./statementLines";
+import type { ColumnMapping, StatementPreview, StatementPreviewRow, StatementRow, Transaction } from "../core/types";
 import { outcomeTransaction } from "../core/types";
 
 export function parseCSV(text: string): string[][] {
@@ -92,6 +93,27 @@ function amountOf(text: string): number | null {
   const trimmed = text.trim();
   if (trimmed.length === 0 || trimmed === "-") return null;
   return parsePaise(trimmed);
+}
+
+export function tableToCSV(table: string[][]): string {
+  return table.map((row) => row.map(csvEscape).join(",")).join("\n");
+}
+
+export function alignedStatementCSV(table: string[][]): string {
+  if (table.length === 0) return "";
+  for (let index = 0; index < Math.min(table.length, 30); index += 1) {
+    if (suggestMapping(table[index])) return tableToCSV(table.slice(index));
+  }
+  const synthesized = parseStatementLines(table.map((row) => row.join(" ")).join("\n"));
+  if (synthesized.length > 1) return tableToCSV(synthesized);
+  return tableToCSV(table);
+}
+
+export function previewTable(table: string[][], mapping: ColumnMapping | null, pipeline: IngestionPipeline): StatementPreview {
+  if (table.length === 0) {
+    return { mapping: null, rows: [], fileIssues: ["The file has no header row."] };
+  }
+  return previewCSV(alignedStatementCSV(table), mapping, pipeline);
 }
 
 export function previewCSV(csv: string, mapping: ColumnMapping | null, pipeline: IngestionPipeline): StatementPreview {
@@ -264,15 +286,6 @@ export function exportTransactionsCSV(transactions: Transaction[]): string {
 }
 
 function csvEscape(value: string): string {
-  if (value.includes(",") || value.includes('"')) return `"${value.replace(/"/g, '""')}"`;
+  if (value.includes(",") || value.includes('"') || value.includes("\n")) return `"${value.replace(/"/g, '""')}"`;
   return value;
-}
-
-export function refuseDocument(format: DocumentImportFormat): never {
-  if (format === "pdf") {
-    throw new Error(
-      "PDF statement import is not parsed in this app. Export a CSV locally. The file is not uploaded.",
-    );
-  }
-  throw new Error("XLSX is not parsed. Export the sheet to CSV locally. There is no remote conversion service.");
 }

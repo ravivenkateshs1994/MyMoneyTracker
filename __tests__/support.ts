@@ -10,8 +10,15 @@ import {
   InMemoryReviewQueue,
   InMemoryTransactionRepository,
 } from "../src/core/stores";
-import type { IngestionOutcome, PaymentMethod, ReviewStatus, Transaction, TransactionSource, TransactionType } from "../src/core/types";
-import { bankMessage } from "../src/core/parser";
+import type {
+  IngestionOutcome,
+  ManualEntry,
+  PaymentMethod,
+  ReviewStatus,
+  Transaction,
+  TransactionSource,
+  TransactionType,
+} from "../src/core/types";
 
 export function testDate(year: number, month: number, day: number): string {
   const date = indiaDate(year, month, day);
@@ -42,8 +49,14 @@ export class TestWorld {
     });
   }
 
-  ingest(text: string, source: TransactionSource = "sms"): IngestionOutcome {
-    return this.pipeline.ingest(bankMessage(text, testDate(2026, 12, 21), source));
+  add(entry: Partial<ManualEntry> & Pick<ManualEntry, "amountPaise" | "merchant" | "categoryID" | "transactionType">): IngestionOutcome {
+    return this.pipeline.ingestManual({
+      currencyCode: "INR",
+      paymentMethod: "UPI",
+      transactionDate: testDate(2026, 12, 21),
+      notes: null,
+      ...entry,
+    });
   }
 
   confirmedCount(): number {

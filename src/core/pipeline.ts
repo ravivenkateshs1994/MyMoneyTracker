@@ -4,8 +4,7 @@ import { findDuplicate, findReferenceConflict } from "./duplicates";
 import { newId } from "./ids";
 import { refundOriginal, reversalOriginal, transferCounterpart } from "./linker";
 import { cleanedDisplay, merchantKey } from "./merchant";
-import { extract, finalize, parseMessage } from "./parser";
-import { acceptableReference } from "./privacy";
+import { emptyFields, statementFieldsFromRow } from "./fields";
 import type {
   MerchantCategoryLearningStore,
   OwnAccountProviding,
@@ -15,20 +14,17 @@ import type {
 import { StoreError } from "./stores";
 import type {
   Assessment,
-  BankMessage,
   ExtractedFields,
   IngestionOutcome,
   ManualCashEntry,
   ManualEntry,
   PaymentMethod,
-  ReceiptExtraction,
   ReviewItem,
   StatementRow,
   Transaction,
   TransactionSource,
   TransactionType,
 } from "./types";
-import { emptyFields } from "./parser";
 
 interface Interpretation {
   outcome: IngestionOutcome;
@@ -64,17 +60,6 @@ export class IngestionPipeline {
 
   currentTransactions(): Transaction[] {
     return this.repository.all();
-  }
-
-  plan(message: BankMessage, existing: Transaction[]): IngestionOutcome {
-    return this.interpretMessage(message, existing).outcome;
-  }
-
-  ingest(message: BankMessage): IngestionOutcome {
-    const existing = this.repository.all();
-    const result = this.interpretMessage(message, existing);
-    this.apply(result);
-    return result.outcome;
   }
 
   planStatement(statement: StatementRow, existing: Transaction[]): IngestionOutcome {
@@ -205,34 +190,6 @@ export class IngestionPipeline {
     this.reviewQueue.remove(id);
   }
 
-  ingestReceipt(receipt: ReceiptExtraction): IngestionOutcome {
-    if (receipt.amountPaise == null || receipt.amountPaise <= 0) {
-      return { kind: "rejected", reason: "The receipt has no amount, so nothing was stored." };
-    }
-    const fields = emptyFields();
-    fields.amountPaise = receipt.amountPaise;
-    fields.currencyCode = receipt.currencyCode.toUpperCase();
-    fields.merchant = receipt.merchant;
-    fields.transactionDate = receipt.transactionDate ?? this.now();
-    fields.dateIsExplicit = receipt.transactionDate != null;
-    fields.paymentMethod = receipt.paymentMethod ?? "Other";
-    fields.direction = "debit";
-    fields.status = "posted";
-    const existing = this.repository.all();
-    const result = this.interpretFields({
-      fields,
-      confidenceMilli: 400,
-      ambiguous: false,
-      source: "receipt",
-      existing,
-      userEntered: false,
-      forceReview: true,
-      noteOverride: "Receipt awaiting confirmation",
-    });
-    this.apply(result);
-    return result.outcome;
-  }
-
   confirm(
     id: string,
     options: { type?: TransactionType; categoryID?: string; paymentMethod?: PaymentMethod } = {},
@@ -266,20 +223,6 @@ export class IngestionPipeline {
     return txn;
   }
 
-  private interpretMessage(message: BankMessage, existing: Transaction[]): Interpretation {
-    const parsed = parseMessage(message);
-    return this.interpretFields({
-      fields: parsed.fields,
-      confidenceMilli: parsed.confidenceMilli,
-      ambiguous: parsed.ambiguous,
-      source: message.source,
-      existing,
-      userEntered: false,
-      forceReview: false,
-      noteOverride: null,
-    });
-  }
-
   private interpretFields(input: {
     fields: ExtractedFields;
     confidenceMilli: number;
@@ -297,7 +240,7 @@ export class IngestionPipeline {
       return {
         outcome: {
           kind: "rejected",
-          reason: "This message looks like a one-time password or card security code. It was not stored.",
+          reason: "This row looks like a one-time password or card security code. It was not stored.",
         },
         additionalWrites: [],
       };
@@ -306,7 +249,7 @@ export class IngestionPipeline {
       return {
         outcome: {
           kind: "rejected",
-          reason: "The message describes a failed or declined transaction. It was not stored as spending.",
+          reason: "The row describes a failed or declined transaction. It was not stored as spending.",
         },
         additionalWrites: [],
       };
@@ -369,11 +312,11 @@ export class IngestionPipeline {
       reasons.push("The row has both a debit and a credit.");
     }
     if (!fields.dateIsExplicit && !input.userEntered) {
-      reasons.push("No transaction date was found in the message.");
+      reasons.push("No transaction date was found on the row.");
     }
 
     let requiresReview = assessment.requiresReview || confidence < this.autoConfirmThresholdMilli || input.ambiguous;
-    // Own-account UPI is capped as P2P in the parser. Once the VPA is recognised as the user's, confirm it.
+    // Once the VPA is recognised as the user's, confirm the own-account transfer.
     if (own && assessment.flags.isOwnAccountTransfer && fields.dateIsExplicit && !fields.ambiguousAmount && !input.ambiguous) {
       requiresReview = assessment.requiresReview;
     }
@@ -613,41 +556,5 @@ export function makeStatementFields(row: StatementRow): {
   confidenceMilli: number;
   ambiguous: boolean;
 } {
-  const fields = extract(row.narration, row.date, null).fields;
-  const debit = row.debitPaise ?? 0;
-  const credit = row.creditPaise ?? 0;
-  if (debit > 0 && credit > 0) {
-    fields.amountPaise = debit;
-    fields.direction = "debit";
-    fields.ambiguousAmount = true;
-    fields.candidateAmountsPaise = [debit, credit];
-    if (!fields.warnings.includes("both_debit_and_credit")) fields.warnings.push("both_debit_and_credit");
-  } else if (debit > 0) {
-    fields.amountPaise = debit;
-    fields.direction = "debit";
-    fields.ambiguousAmount = false;
-    fields.ambiguousDirection = false;
-    fields.candidateAmountsPaise = [debit];
-  } else if (credit > 0) {
-    fields.amountPaise = credit;
-    fields.direction = "credit";
-    fields.ambiguousAmount = false;
-    fields.ambiguousDirection = false;
-    fields.candidateAmountsPaise = [credit];
-  }
-  if (row.date) {
-    fields.transactionDate = row.date;
-    fields.dateIsExplicit = true;
-  }
-  if (row.referenceID) {
-    const accepted = acceptableReference(row.referenceID);
-    if (accepted) fields.referenceID = accepted;
-  }
-  if (row.balancePaise != null) fields.reportedBalancePaise = row.balancePaise;
-  if (fields.merchant == null) {
-    const cleaned = cleanedDisplay(row.narration);
-    fields.merchant = cleaned === "Unknown" ? null : cleaned;
-  }
-  if (row.narration.trim().length === 0) fields.merchant = null;
-  return finalize(fields);
+  return statementFieldsFromRow(row);
 }

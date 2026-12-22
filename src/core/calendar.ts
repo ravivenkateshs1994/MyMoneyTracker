@@ -74,6 +74,15 @@ export function addMonths(month: YearMonth, offset: number): YearMonth | null {
   return makeYearMonth(Math.floor(absolute / 12), (absolute % 12) + 1);
 }
 
+/** Offsets from the current month, newest first. Negative values are older months. */
+export function monthOffsetsFromNow(now: YearMonth, backMonths: number, forwardMonths = 0): number[] {
+  const offsets: number[] = [];
+  for (let offset = forwardMonths; offset >= -backMonths; offset -= 1) {
+    if (addMonths(now, offset)) offsets.push(offset);
+  }
+  return offsets;
+}
+
 export function monthsUntil(from: YearMonth, to: YearMonth): number {
   return to.year * 12 + to.month - (from.year * 12 + from.month);
 }

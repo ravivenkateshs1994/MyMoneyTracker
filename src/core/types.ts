@@ -293,12 +293,79 @@ export interface RecurringRule {
   active: boolean;
 }
 
-export interface ReceiptExtraction {
-  merchant: string | null;
-  amountPaise: number | null;
-  currencyCode: string;
-  transactionDate: string | null;
-  paymentMethod: PaymentMethod | null;
+export interface CreditCardAccount {
+  id: string;
+  name: string;
+  last4: string;
+  limitPaise: number;
+  billingDay: number;
+}
+
+export interface EmiPlan {
+  id: string;
+  name: string;
+  principalPaise: number;
+  remainingPaise: number;
+  monthlyPaise: number;
+  dueDay: number;
+  remainingMonths: number;
+}
+
+export interface PlannedBill {
+  id: string;
+  name: string;
+  amountPaise: number;
+  dueDay: number;
+  categoryID: string;
+  active: boolean;
+}
+
+export interface SplitMember {
+  id: string;
+  name: string;
+}
+
+export interface SplitGroup {
+  id: string;
+  name: string;
+  members: SplitMember[];
+}
+
+export interface SplitShare {
+  memberID: string;
+  sharePaise: number;
+}
+
+export interface SplitExpense {
+  id: string;
+  groupID: string;
+  title: string;
+  amountPaise: number;
+  paidByMemberID: string;
+  shares: SplitShare[];
+  date: string;
+  settled: boolean;
+}
+
+export interface LentBorrowed {
+  id: string;
+  person: string;
+  amountPaise: number;
+  direction: "lent" | "borrowed";
+  note: string | null;
+  settled: boolean;
+}
+
+export interface IncomeSource {
+  id: string;
+  name: string;
+  monthlyPaise: number;
+}
+
+export interface TripPlan {
+  id: string;
+  name: string;
+  budgetPaise: number;
 }
 
 export interface StatementRow {
@@ -339,12 +406,6 @@ export interface StatementPreview {
   fileIssues: string[];
 }
 
-export interface BankMessage {
-  text: string;
-  receivedAt: string | null;
-  source: TransactionSource;
-}
-
 export interface ExtractedFields {
   amountPaise: number | null;
   candidateAmountsPaise: number[];
@@ -378,14 +439,6 @@ export interface ExtractedFields {
   warnings: string[];
 }
 
-export interface ParseResult {
-  applicable: boolean;
-  fields: ExtractedFields;
-  confidenceMilli: number;
-  warnings: string[];
-  ambiguous: boolean;
-}
-
 export interface PersonalDeviceSettings {
   edition: string;
   currencyCode: string;
@@ -408,6 +461,14 @@ export interface PersonalLedgerState {
   settings: PersonalDeviceSettings;
   ownAccounts: OwnAccount[];
   recurringRules: RecurringRule[];
+  creditCards: CreditCardAccount[];
+  emis: EmiPlan[];
+  bills: PlannedBill[];
+  splitGroups: SplitGroup[];
+  splitExpenses: SplitExpense[];
+  lentBorrowed: LentBorrowed[];
+  incomeSources: IncomeSource[];
+  trips: TripPlan[];
 }
 
 export interface RestorePreview {
@@ -443,6 +504,7 @@ export interface Assessment {
 }
 
 export const LEDGER_SCHEMA_VERSION = 1;
-export const LEDGER_EDITION = "personal-iphone";
+export const LEDGER_EDITION = "personal-local";
+export const LEGACY_LEDGER_EDITION = "personal-iphone";
 export const ENGINE_VERSION = "0.1.0";
 export const MONEY_UNIT = "paise";

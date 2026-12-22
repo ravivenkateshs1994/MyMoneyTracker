@@ -1,6 +1,6 @@
 # Backup and restore
 
-MyMoneyTracker keeps the working ledger on the device. A backup is a separate file you create with a password. The app does not upload that file.
+MyMoneyTracker keeps the working ledger in your Supabase database. A backup is a separate file you create with a password. The app does not upload that backup file.
 
 ## What is inside
 
@@ -12,10 +12,11 @@ The encrypted payload is one personal ledger:
 - Merchant category corrections
 - Monthly budgets
 - Goals
-- Device settings (INR, biometric lock toggle, reminders, onboarding, demo mode)
+- Settings (INR, onboarding, demo mode)
+- Recurring rules, credit-card last-4 records, EMIs, bills, and local split groups
 - Own-account hints (last four digits or a UPI id, never a full account number)
 
-There is no user account and no second device in the file. The edition marker remains `personal-iphone` so the ledger shape stays the personal edition. A file with another edition is refused.
+There is no user account and no second device in the file. The edition marker is `personal-local`. A backup written as `personal-iphone` is accepted and rewritten. A file with another edition is refused.
 
 ## How it is encrypted
 
@@ -40,4 +41,4 @@ Decryption produces a preview only. Nothing on the device changes until you choo
 
 ## What this workspace can test
 
-`npm test` covers key derivation, a round trip, a wrong password, a tampered ciphertext, a hostile iteration count, merge, and replace. The Expo web smoke check can open the backup screen. It is not a phone install.
+`npm test` covers key derivation, a round trip, a wrong password, a tampered ciphertext, a hostile iteration count, merge, and replace.

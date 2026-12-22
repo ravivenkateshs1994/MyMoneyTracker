@@ -2,9 +2,8 @@ import { CategoryCatalog } from "../core/category";
 import { nowIso } from "../core/calendar";
 import { DEMO_IDS, demoTransactions } from "../core/demo";
 import { newId } from "../core/ids";
-import { addingNewRecords, emptyLedger, previewRestore, replacingAll } from "../core/ledger";
+import { addingNewRecords, emptyLedger, normalizeLedger, previewRestore, replacingAll } from "../core/ledger";
 import { makeOwnAccount } from "../core/ownAccount";
-import { bankMessage } from "../core/parser";
 import { IngestionPipeline } from "../core/pipeline";
 import { advanceRecurringDate, dueRecurringDates } from "../core/recurring";
 import {
@@ -20,11 +19,9 @@ import type {
   ManualEntry,
   PaymentMethod,
   PersonalLedgerState,
-  ReceiptExtraction,
   RecurrenceFrequency,
   RecurringRule,
   RestorePreview,
-  TransactionSource,
   TransactionType,
 } from "../core/types";
 import { exportBackup, restoreBackup } from "../data/backup";
@@ -66,6 +63,14 @@ export class LedgerSession {
       settings: this.state.settings,
       ownAccounts: this.accounts.accounts(),
       recurringRules: this.state.recurringRules ?? [],
+      creditCards: this.state.creditCards ?? [],
+      emis: this.state.emis ?? [],
+      bills: this.state.bills ?? [],
+      splitGroups: this.state.splitGroups ?? [],
+      splitExpenses: this.state.splitExpenses ?? [],
+      lentBorrowed: this.state.lentBorrowed ?? [],
+      incomeSources: this.state.incomeSources ?? [],
+      trips: this.state.trips ?? [],
     };
   }
 
@@ -75,12 +80,8 @@ export class LedgerSession {
       await saveLedger(this.state);
       this.lastSaveError = null;
     } catch {
-      this.lastSaveError = "The on-device ledger file could not be saved. Nothing was uploaded.";
+      this.lastSaveError = "The local ledger file could not be saved. Nothing was uploaded.";
     }
-  }
-
-  ingestPasted(text: string, source: TransactionSource = "sms"): IngestionOutcome {
-    return this.pipeline.ingest(bankMessage(text, null, source));
   }
 
   addCash(entry: ManualCashEntry): IngestionOutcome {
@@ -178,10 +179,6 @@ export class LedgerSession {
     return created;
   }
 
-  importReceipt(extraction: ReceiptExtraction): IngestionOutcome {
-    return this.pipeline.ingestReceipt(extraction);
-  }
-
   confirm(id: string, categoryID?: string) {
     return this.pipeline.confirm(id, categoryID ? { categoryID } : {});
   }
@@ -234,7 +231,7 @@ export class LedgerSession {
   }
 
   private hydrate(state: PersonalLedgerState): void {
-    this.state = state.categories?.length ? { ...state, recurringRules: state.recurringRules ?? [] } : { ...emptyLedger(new Date().toISOString()), ...state, recurringRules: state.recurringRules ?? [] };
+    this.state = normalizeLedger(state.categories?.length ? state : { ...emptyLedger(new Date().toISOString()), ...state });
     this.repository.replaceAll(state.transactions ?? []);
     this.learning.replace(state.merchantCorrections ?? []);
     this.accounts.replace(state.ownAccounts ?? []);
