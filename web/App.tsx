@@ -16,7 +16,7 @@ import type { StatementPreview } from "../src/core/types";
 import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { colorForCategory } from "../src/client/theme";
-import { localStatus, lockApp, loginUser, registerUser } from "./api";
+import { disableMfa, enableMfa, localStatus, lockApp, loginUser, registerUser, startMfaSetup, verifyMfaLogin } from "./api";
 
 type Tab = "home" | "payments" | "insights" | "split" | "plan";
 type PlanPage = "hub" | "budget" | "subscriptions" | "cards" | "emi" | "income" | "lent" | "days" | "methods" | "trips" | "goals" | "tax" | "deposit" | "import" | "settings";
@@ -98,7 +98,40 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [message, setMessage] = useState("");
+
+  if (mfaToken) {
+    return (
+      <Gate>
+        <h1>Two-factor verification.</h1>
+        <p>Enter the 6-digit code from your authenticator app (Google Authenticator, Authy, 1Password).</p>
+        <input
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          value={mfaCode}
+          onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+          placeholder="6-digit code"
+        />
+        {message ? <p className="warn">{message}</p> : null}
+        <button className="primary" onClick={async () => {
+          try {
+            setMessage("");
+            await verifyMfaLogin(mfaToken, mfaCode);
+            onDone();
+          } catch (reason) {
+            setMessage(reason instanceof Error ? reason.message : "Verification failed.");
+          }
+        }}>Verify &amp; sign in</button>
+        <button className="btn-secondary" style={{ marginTop: 8 }} onClick={() => { setMfaToken(null); setMfaCode(""); setMessage(""); }}>
+          Back to sign in
+        </button>
+      </Gate>
+    );
+  }
+
   return (
     <Gate>
       <h1>{mode === "register" ? "Create your login." : "Sign in."}</h1>
@@ -109,13 +142,20 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
       {message ? <p className="warn">{message}</p> : null}
       <button className="primary" onClick={async () => {
         try {
+          setMessage("");
           if (mode === "register") {
             if (password !== confirm) { setMessage("The two passwords do not match."); return; }
             await registerUser(username, password);
+            onDone();
           } else {
-            await loginUser(username, password);
+            const result = await loginUser(username, password);
+            if (result.mfaRequired && result.mfaToken) {
+              setMfaToken(result.mfaToken);
+              setMfaCode("");
+              return;
+            }
+            onDone();
           }
-          onDone();
         } catch (reason) {
           setMessage(reason instanceof Error ? reason.message : "Sign-in failed.");
         }
@@ -1205,6 +1245,8 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
         {message ? <p className="settings-msg">{message}</p> : null}
       </div>
 
+      <MfaSettingsCard />
+
       <div className="card">
         <div className="settings-account-row">
           <div>
@@ -1214,6 +1256,139 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           <button className="primary" onClick={() => void onLock()}>Sign out</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function MfaSettingsCard() {
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [setup, setSetup] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    localStatus()
+      .then((status) => {
+        setEnabled(Boolean(status.mfaEnabled));
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  return (
+    <div className="card">
+      <div className="settings-account-row" style={{ marginBottom: 8 }}>
+        <div>
+          <h3 className="settings-section-title">Two-Factor Authentication (MFA)</h3>
+          <p className="settings-hint" style={{ marginBottom: 0 }}>
+            Protect sign-in with a free 6-digit code from Google Authenticator, Authy, or 1Password.
+          </p>
+        </div>
+        {!loading ? (
+          <span className={`mfa-badge ${enabled ? "on" : ""}`}>{enabled ? "Enabled" : "Off"}</span>
+        ) : null}
+      </div>
+
+      {!enabled && !setup ? (
+        <button
+          className="primary"
+          disabled={loading}
+          onClick={async () => {
+            try {
+              setMessage("");
+              const data = await startMfaSetup();
+              setSetup(data);
+              setCode("");
+            } catch (reason) {
+              setMessage(reason instanceof Error ? reason.message : "Could not start MFA setup.");
+            }
+          }}
+        >
+          Set up authenticator MFA
+        </button>
+      ) : null}
+
+      {!enabled && setup ? (
+        <div className="mfa-setup-box">
+          <p className="settings-hint" style={{ marginBottom: 10 }}>
+            1. Scan this QR code in your authenticator app (or enter the key manually), then enter the 6-digit code below.
+          </p>
+          <div className="mfa-qr-row">
+            <img
+              className="mfa-qr"
+              src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(setup.otpauthUri)}`}
+              alt="Authenticator QR code"
+              width={160}
+              height={160}
+            />
+            <div className="mfa-secret">
+              <span>Manual setup key</span>
+              <code>{setup.secret}</code>
+            </div>
+          </div>
+          <div className="settings-inline" style={{ marginTop: 12 }}>
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="Enter 6-digit code"
+            />
+            <button
+              className="primary"
+              disabled={code.length !== 6}
+              onClick={async () => {
+                try {
+                  setMessage("");
+                  await enableMfa(code);
+                  setEnabled(true);
+                  setSetup(null);
+                  setCode("");
+                  setMessage("MFA is now enabled. You will be asked for a 6-digit code on your next sign-in.");
+                } catch (reason) {
+                  setMessage(reason instanceof Error ? reason.message : "Could not enable MFA.");
+                }
+              }}
+            >
+              Verify &amp; enable
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {enabled ? (
+        <div className="settings-inline" style={{ marginTop: 12 }}>
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+            placeholder="Enter current 6-digit code to disable"
+          />
+          <button
+            className="primary danger"
+            disabled={code.length !== 6}
+            onClick={async () => {
+              try {
+                setMessage("");
+                await disableMfa(code);
+                setEnabled(false);
+                setCode("");
+                setMessage("MFA has been disabled.");
+              } catch (reason) {
+                setMessage(reason instanceof Error ? reason.message : "Could not disable MFA.");
+              }
+            }}
+          >
+            Disable MFA
+          </button>
+        </div>
+      ) : null}
+
+      {message ? <p className="settings-msg">{message}</p> : null}
     </div>
   );
 }

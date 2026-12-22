@@ -15,6 +15,8 @@ export interface UserRow {
   password_salt_hex: string;
   password_hash_hex: string;
   password_iterations: number;
+  totp_secret: string | null;
+  totp_enabled: boolean;
 }
 
 interface TrackerRow {
@@ -97,7 +99,7 @@ export async function hasAnyUser(): Promise<boolean> {
 export async function findUserByUsername(username: string): Promise<UserRow | null> {
   const { data, error } = await supabase()
     .from("mymoneytracker_users")
-    .select("id, username, password_salt_hex, password_hash_hex, password_iterations")
+    .select("id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled")
     .eq("username", username.trim().toLowerCase())
     .maybeSingle();
   if (error) throw new Error(`Supabase could not read user: ${error.message}`);
@@ -114,10 +116,18 @@ export async function createUser(username: string, password: PasswordHash): Prom
       password_hash_hex: password.hashHex,
       password_iterations: password.iterations,
     })
-    .select("id, username, password_salt_hex, password_hash_hex, password_iterations")
+    .select("id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled")
     .single();
   if (error) throw new Error(`Supabase could not create user: ${error.message}`);
   return data as UserRow;
+}
+
+export async function updateUserTotp(username: string, secret: string | null, enabled: boolean): Promise<void> {
+  const { error } = await supabase()
+    .from("mymoneytracker_users")
+    .update({ totp_secret: secret, totp_enabled: enabled })
+    .eq("username", username.trim().toLowerCase());
+  if (error) throw new Error(`Supabase could not update MFA settings: ${error.message}`);
 }
 
 /** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */

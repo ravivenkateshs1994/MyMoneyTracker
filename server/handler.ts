@@ -4,13 +4,16 @@ import type { PersonalLedgerState } from "../src/core/types";
 import {
   hashPassword,
   passwordMatches,
+  signMfaChallengeToken,
   signSessionToken,
   validPassword,
   validUsername,
+  verifyMfaChallengeToken,
   verifySessionToken,
 } from "./auth";
-import { createUser, findUserByUsername, hasAnyUser, readLedger, writeLedger } from "./db";
+import { createUser, findUserByUsername, hasAnyUser, readLedger, updateUserTotp, writeLedger } from "./db";
 import { loadEnv } from "./env";
+import { generateTotpSecret, totpOtpAuthUri, verifyTotpCode } from "./totp";
 
 loadEnv();
 
@@ -56,10 +59,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     if (url.pathname === "/api/status" && req.method === "GET") {
       const userExists = await hasAnyUser();
       const username = verifySessionToken(cookieToken(req));
+      const user = userExists && username ? await findUserByUsername(username) : null;
       send(res, 200, {
         userExists,
-        unlocked: userExists && username != null,
-        username: userExists ? username : null,
+        unlocked: userExists && user != null,
+        username: user?.username ?? null,
+        mfaEnabled: Boolean(user?.totp_enabled && user?.totp_secret),
         storage: "supabase",
       });
       return true;
@@ -103,8 +108,91 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "Invalid username or password." });
         return true;
       }
+      if (user.totp_enabled && user.totp_secret) {
+        send(res, 200, {
+          ok: false,
+          mfaRequired: true,
+          mfaToken: signMfaChallengeToken(user.username),
+        });
+        return true;
+      }
       const token = signSessionToken(user.username);
       send(res, 200, { ok: true, username: user.username }, { "Set-Cookie": sessionCookie(token, req) });
+      return true;
+    }
+
+    if (url.pathname === "/api/mfa/verify" && req.method === "POST") {
+      const body = (await readJsonBody(req)) as { mfaToken?: string; code?: string };
+      const username = verifyMfaChallengeToken(body.mfaToken ?? null);
+      if (!username) {
+        send(res, 401, { error: "MFA session expired. Sign in again." });
+        return true;
+      }
+      const user = await findUserByUsername(username);
+      if (!user || !user.totp_enabled || !user.totp_secret) {
+        send(res, 401, { error: "MFA is not enabled for this account." });
+        return true;
+      }
+      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
+        send(res, 401, { error: "Invalid 6-digit authenticator code." });
+        return true;
+      }
+      const token = signSessionToken(user.username);
+      send(res, 200, { ok: true, username: user.username }, { "Set-Cookie": sessionCookie(token, req) });
+      return true;
+    }
+
+    if (url.pathname === "/api/mfa/setup" && req.method === "POST") {
+      const username = verifySessionToken(cookieToken(req));
+      if (!username) {
+        send(res, 401, { error: "Sign in first." });
+        return true;
+      }
+      const secret = generateTotpSecret();
+      await updateUserTotp(username, secret, false);
+      send(res, 200, { secret, otpauthUri: totpOtpAuthUri(username, secret) });
+      return true;
+    }
+
+    if (url.pathname === "/api/mfa/enable" && req.method === "POST") {
+      const username = verifySessionToken(cookieToken(req));
+      if (!username) {
+        send(res, 401, { error: "Sign in first." });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { code?: string };
+      const user = await findUserByUsername(username);
+      if (!user?.totp_secret) {
+        send(res, 400, { error: "Start MFA setup first." });
+        return true;
+      }
+      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
+        send(res, 400, { error: "That 6-digit code did not match. Try the current code from your authenticator app." });
+        return true;
+      }
+      await updateUserTotp(username, user.totp_secret, true);
+      send(res, 200, { ok: true, mfaEnabled: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/mfa/disable" && req.method === "POST") {
+      const username = verifySessionToken(cookieToken(req));
+      if (!username) {
+        send(res, 401, { error: "Sign in first." });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { code?: string };
+      const user = await findUserByUsername(username);
+      if (!user?.totp_enabled || !user.totp_secret) {
+        send(res, 400, { error: "MFA is already disabled." });
+        return true;
+      }
+      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
+        send(res, 400, { error: "Invalid 6-digit authenticator code." });
+        return true;
+      }
+      await updateUserTotp(username, null, false);
+      send(res, 200, { ok: true, mfaEnabled: false });
       return true;
     }
 

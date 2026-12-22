@@ -10,6 +10,7 @@ export interface PasswordHash {
 
 const PASSWORD_ITERATIONS = 210_000;
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const MFA_CHALLENGE_TTL_MS = 1000 * 60 * 5; // 5 minutes
 
 export function validUsername(username: string): boolean {
   return /^[a-zA-Z0-9._@-]{3,64}$/.test(username.trim());
@@ -61,8 +62,33 @@ export function verifySessionToken(token: string | null, now = Date.now()): stri
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; exp?: number };
-    if (!decoded.u || typeof decoded.exp !== "number" || decoded.exp < now) return null;
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; exp?: number; mfa?: boolean };
+    if (decoded.mfa || !decoded.u || typeof decoded.exp !== "number" || decoded.exp < now) return null;
+    return decoded.u;
+  } catch {
+    return null;
+  }
+}
+
+export function signMfaChallengeToken(username: string, now = Date.now()): string {
+  const payload = Buffer.from(JSON.stringify({ u: username, mfa: true, exp: now + MFA_CHALLENGE_TTL_MS })).toString("base64url");
+  const sig = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function verifyMfaChallengeToken(token: string | null, now = Date.now()): string | null {
+  if (!token) return null;
+  const dot = token.indexOf(".");
+  if (dot < 1) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; exp?: number; mfa?: boolean };
+    if (!decoded.mfa || !decoded.u || typeof decoded.exp !== "number" || decoded.exp < now) return null;
     return decoded.u;
   } catch {
     return null;
