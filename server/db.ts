@@ -3,10 +3,19 @@ import { join } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { emptyLedger, normalizeLedger } from "../src/core/ledger";
 import type { PersonalLedgerState } from "../src/core/types";
+import type { PasswordHash } from "./auth";
 import { loadEnv } from "./env";
 import type { PinRecord } from "./pin";
 
 const ROW_ID = 1;
+
+export interface UserRow {
+  id: number;
+  username: string;
+  password_salt_hex: string;
+  password_hash_hex: string;
+  password_iterations: number;
+}
 
 interface TrackerRow {
   id: number;
@@ -75,6 +84,40 @@ export async function writePin(pin: PinRecord): Promise<void> {
     updated_at: new Date().toISOString(),
   });
   if (error) throw new Error(`Supabase could not save the PIN: ${error.message}`);
+}
+
+export async function hasAnyUser(): Promise<boolean> {
+  const { count, error } = await supabase()
+    .from("mymoneytracker_users")
+    .select("id", { count: "exact", head: true });
+  if (error) throw new Error(`Supabase could not check users: ${error.message}`);
+  return (count ?? 0) > 0;
+}
+
+export async function findUserByUsername(username: string): Promise<UserRow | null> {
+  const { data, error } = await supabase()
+    .from("mymoneytracker_users")
+    .select("id, username, password_salt_hex, password_hash_hex, password_iterations")
+    .eq("username", username.trim().toLowerCase())
+    .maybeSingle();
+  if (error) throw new Error(`Supabase could not read user: ${error.message}`);
+  return (data as UserRow | null) ?? null;
+}
+
+export async function createUser(username: string, password: PasswordHash): Promise<UserRow> {
+  const normalized = username.trim().toLowerCase();
+  const { data, error } = await supabase()
+    .from("mymoneytracker_users")
+    .insert({
+      username: normalized,
+      password_salt_hex: password.saltHex,
+      password_hash_hex: password.hashHex,
+      password_iterations: password.iterations,
+    })
+    .select("id, username, password_salt_hex, password_hash_hex, password_iterations")
+    .single();
+  if (error) throw new Error(`Supabase could not create user: ${error.message}`);
+  return data as UserRow;
 }
 
 /** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */

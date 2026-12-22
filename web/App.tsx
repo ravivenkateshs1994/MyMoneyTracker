@@ -16,7 +16,7 @@ import type { StatementPreview } from "../src/core/types";
 import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { colorForCategory } from "../src/client/theme";
-import { localStatus, lockApp, setupPin, unlockPin } from "./api";
+import { localStatus, lockApp, loginUser, registerUser } from "./api";
 
 type Tab = "home" | "payments" | "insights" | "split" | "plan";
 type PlanPage = "hub" | "budget" | "subscriptions" | "cards" | "emi" | "income" | "lent" | "days" | "methods" | "trips" | "goals" | "tax" | "deposit" | "import" | "settings";
@@ -29,7 +29,7 @@ const METHODS: PaymentMethod[] = ["UPI", "Debit Card", "Credit Card", "Net Banki
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const [pinSet, setPinSet] = useState(false);
+  const [userExists, setUserExists] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,24 +39,24 @@ export default function App() {
   useEffect(() => {
     localStatus()
       .then((status) => {
-        setPinSet(status.pinSet);
+        setUserExists(status.userExists);
         setUnlocked(status.unlocked);
         setReady(true);
       })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "The local server is not running. Start it with npm run dev."));
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
   }, []);
 
   useEffect(() => {
     if (!unlocked) return;
     LedgerSession.open()
       .then(setSession)
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "The local ledger could not be opened."));
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "The ledger could not be opened."));
   }, [unlocked]);
 
-  if (error) return <Gate><h1>Local app unavailable</h1><p>{error}</p></Gate>;
+  if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <Gate><p>Opening the ledger</p></Gate>;
-  if (!pinSet) return <PinScreen mode="setup" onDone={() => { setPinSet(true); setUnlocked(true); }} />;
-  if (!unlocked) return <PinScreen mode="unlock" onDone={() => setUnlocked(true)} />;
+  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); }} />;
+  if (!unlocked) return <AuthScreen mode="login" onDone={() => setUnlocked(true)} />;
   if (!session) return <Gate><p>Opening the ledger</p></Gate>;
   if (!session.state.settings.onboardingComplete) {
     return (
@@ -94,30 +94,32 @@ function Gate({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PinScreen({ mode, onDone }: { mode: "setup" | "unlock"; onDone: () => void }) {
-  const [pin, setPin] = useState("");
+function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
   return (
     <Gate>
-      <h1>{mode === "setup" ? "Set a PIN for this computer." : "Unlock your ledger."}</h1>
-      <p>The PIN is stored as a hash. It is not an online account.</p>
-      <input type="password" autoComplete={mode === "setup" ? "new-password" : "current-password"} value={pin} onChange={(event) => setPin(event.target.value)} inputMode="numeric" placeholder="PIN, 4 to 12 digits" />
-      {mode === "setup" ? <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} inputMode="numeric" placeholder="Repeat PIN" /> : null}
+      <h1>{mode === "register" ? "Create your login." : "Sign in."}</h1>
+      <p>Your user is stored in Supabase with a PBKDF2 password hash.</p>
+      <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
+      <input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
+      {mode === "register" ? <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat password" /> : null}
       {message ? <p className="warn">{message}</p> : null}
       <button className="primary" onClick={async () => {
         try {
-          if (mode === "setup") {
-            if (pin !== confirm) { setMessage("The two PINs do not match."); return; }
-            await setupPin(pin);
+          if (mode === "register") {
+            if (password !== confirm) { setMessage("The two passwords do not match."); return; }
+            await registerUser(username, password);
           } else {
-            await unlockPin(pin);
+            await loginUser(username, password);
           }
           onDone();
         } catch (reason) {
-          setMessage(reason instanceof Error ? reason.message : "The PIN was not accepted.");
+          setMessage(reason instanceof Error ? reason.message : "Sign-in failed.");
         }
-      }}>{mode === "setup" ? "Save PIN and continue" : "Unlock"}</button>
+      }}>{mode === "register" ? "Create user and continue" : "Sign in"}</button>
     </Gate>
   );
 }

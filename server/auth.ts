@@ -1,0 +1,70 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { pbkdf2HmacSha256 } from "../src/data/backup";
+import { randomBytes, toHex, utf8Bytes } from "../src/data/bytes";
+
+export interface PasswordHash {
+  saltHex: string;
+  hashHex: string;
+  iterations: number;
+}
+
+const PASSWORD_ITERATIONS = 210_000;
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+
+export function validUsername(username: string): boolean {
+  return /^[a-zA-Z0-9._@-]{3,64}$/.test(username.trim());
+}
+
+export function validPassword(password: string): boolean {
+  return password.length >= 4 && password.length <= 128;
+}
+
+export async function hashPassword(
+  password: string,
+  salt = randomBytes(16),
+  iterations = PASSWORD_ITERATIONS,
+): Promise<PasswordHash> {
+  const hash = await pbkdf2HmacSha256(utf8Bytes(password), salt, iterations, 32);
+  return { saltHex: toHex(salt), hashHex: toHex(hash), iterations };
+}
+
+export async function passwordMatches(password: string, record: PasswordHash): Promise<boolean> {
+  const salt = Uint8Array.from(record.saltHex.match(/.{2}/g)?.map((part) => Number.parseInt(part, 16)) ?? []);
+  const hash = await pbkdf2HmacSha256(utf8Bytes(password), salt, record.iterations, 32);
+  const actual = toHex(hash);
+  if (actual.length !== record.hashHex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < actual.length; i += 1) diff |= actual.charCodeAt(i) ^ record.hashHex.charCodeAt(i);
+  return diff === 0;
+}
+
+function sessionSecret(): string {
+  const secret = process.env.SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!secret) throw new Error("Set SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY in your environment.");
+  return secret;
+}
+
+export function signSessionToken(username: string, now = Date.now()): string {
+  const payload = Buffer.from(JSON.stringify({ u: username, exp: now + SESSION_TTL_MS })).toString("base64url");
+  const sig = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+export function verifySessionToken(token: string | null, now = Date.now()): string | null {
+  if (!token) return null;
+  const dot = token.indexOf(".");
+  if (dot < 1) return null;
+  const payload = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; exp?: number };
+    if (!decoded.u || typeof decoded.exp !== "number" || decoded.exp < now) return null;
+    return decoded.u;
+  } catch {
+    return null;
+  }
+}
