@@ -276,6 +276,23 @@ export interface ManualCashEntry {
   notes: string | null;
 }
 
+export interface ManualEntry extends ManualCashEntry {
+  paymentMethod: PaymentMethod;
+}
+
+export interface RecurringRule {
+  id: string;
+  amountPaise: number;
+  merchant: string;
+  categoryID: string;
+  transactionType: TransactionType;
+  paymentMethod: PaymentMethod;
+  notes: string | null;
+  frequency: RecurrenceFrequency;
+  nextDate: string;
+  active: boolean;
+}
+
 export interface ReceiptExtraction {
   merchant: string | null;
   amountPaise: number | null;
@@ -390,6 +407,7 @@ export interface PersonalLedgerState {
   goals: FinancialGoal[];
   settings: PersonalDeviceSettings;
   ownAccounts: OwnAccount[];
+  recurringRules: RecurringRule[];
 }
 
 export interface RestorePreview {

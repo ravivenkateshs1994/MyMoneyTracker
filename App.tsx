@@ -33,10 +33,20 @@ import {
   recommendEmergencyFund,
   summarizeMonth,
 } from "./src/core/planning";
+import { parseBankDate } from "./src/core/dateParser";
 import { bankMessage, parseMessage } from "./src/core/parser";
 import { receiptExtraction } from "./src/core/receipt";
-import { affectsTotals, outcomeSummary, type RestorePreview, type Transaction } from "./src/core/types";
-import { commitCSV, previewCSV, readyRowNumbers } from "./src/data/csv";
+import {
+  affectsTotals,
+  outcomeSummary,
+  type CategoryGroup,
+  type PaymentMethod,
+  type RecurrenceFrequency,
+  type RestorePreview,
+  type Transaction,
+  type TransactionType,
+} from "./src/core/types";
+import { commitCSV, exportTransactionsCSV, previewCSV, readyRowNumbers } from "./src/data/csv";
 import { utf8Bytes, utf8Text } from "./src/data/bytes";
 import { CategoryGlyph, DonutChart, GlassCard, MiniBars, ProgressTrack, ScreenBackground, TabGlyph } from "./src/client/glass";
 import { captureTextFromUrl } from "./src/client/incomingCapture";
@@ -45,8 +55,11 @@ import { colorForCategory, theme } from "./src/client/theme";
 
 type Tab = "home" | "activity" | "capture" | "plan" | "settings";
 type PlanPage = "overview" | "budget" | "goals" | "investments" | "reports";
-type CapturePage = "paste" | "csv" | "receipt" | "cash";
-type ActivityFilter = "all" | "review" | "confirmed";
+type CapturePage = "manual" | "paste" | "csv" | "receipt" | "recurring";
+type ActivityFilter = "all" | "review" | "confirmed" | TransactionType;
+const PAYMENT_METHODS: PaymentMethod[] = ["UPI", "Debit Card", "Credit Card", "Net Banking", "Cash", "Wallet", "Bank Transfer", "Investment", "Other"];
+const ENTRY_TYPES: TransactionType[] = ["Expense", "Income", "Transfer", "Investment", "Refund"];
+const RECURRENCE: RecurrenceFrequency[] = ["weekly", "monthly", "quarterly", "yearly"];
 
 export default function App() {
   const [session, setSession] = useState<LedgerSession | null>(null);
@@ -319,7 +332,7 @@ function HomeScreen({
       {transactions.filter(affectsTotals).length === 0 ? (
         <Card>
           <Text style={styles.heading}>No confirmed transactions</Text>
-          <Text style={styles.caption}>Paste a message, import a CSV, or add cash. Demo numbers stay off until you enable them in Settings.</Text>
+          <Text style={styles.caption}>Add an expense or income, paste a message, or import a CSV. Demo numbers stay off until you enable them in Settings.</Text>
           <PrimaryButton label="Capture a transaction" onPress={() => onOpenTab("capture")} />
         </Card>
       ) : null}
@@ -415,42 +428,79 @@ function ActivityScreen({ session, refresh }: { session: LedgerSession; refresh:
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [exportMessage, setExportMessage] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editMerchant, setEditMerchant] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editType, setEditType] = useState<TransactionType>("Expense");
+  const [editMethod, setEditMethod] = useState<PaymentMethod>("UPI");
+  const [editCategory, setEditCategory] = useState("");
+  const [editMessage, setEditMessage] = useState("");
   const needle = query.trim().toLowerCase();
   const rows = session.repository
     .all()
     .filter((txn) => {
       if (filter === "review" && txn.reviewStatus !== "pendingReview") return false;
       if (filter === "confirmed" && txn.reviewStatus !== "confirmed") return false;
+      if (filter !== "all" && filter !== "review" && filter !== "confirmed" && txn.transactionType !== filter) return false;
       if (!needle) return true;
-      return `${txn.merchant} ${txn.transactionType} ${txn.paymentMethod}`.toLowerCase().includes(needle);
+      return `${txn.merchant} ${txn.transactionType} ${txn.paymentMethod} ${txn.notes ?? ""}`.toLowerCase().includes(needle);
     })
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
   const categories = session.state.categories.length > 0 ? session.state.categories : [];
+  const openEditor = (transaction: Transaction) => {
+    setOpenId(transaction.id);
+    setEditAmount((transaction.amountPaise / 100).toFixed(2).replace(/\.00$/, ""));
+    setEditMerchant(transaction.merchant);
+    setEditDate(formatIndiaDate(transaction.transactionDate));
+    setEditNotes(transaction.notes ?? "");
+    setEditType(transaction.transactionType);
+    setEditMethod(transaction.paymentMethod);
+    setEditCategory(transaction.categoryID);
+    setEditMessage("");
+  };
   return (
     <ScrollView contentContainerStyle={styles.pad}>
       <Text style={styles.title}>Transactions</Text>
-      <TextInput value={query} onChangeText={setQuery} placeholder="Search merchant, type, or method" style={styles.input} />
+      <TextInput value={query} onChangeText={setQuery} placeholder="Search merchant, type, method, or notes" style={styles.input} />
       <View style={styles.rowWrap}>
         <Chip label="All" active={filter === "all"} onPress={() => setFilter("all")} />
         <Chip label="Needs review" active={filter === "review"} onPress={() => setFilter("review")} />
         <Chip label="Confirmed" active={filter === "confirmed"} onPress={() => setFilter("confirmed")} />
+        {ENTRY_TYPES.map((type) => (
+          <Chip key={type} label={type} active={filter === type} onPress={() => setFilter(type)} />
+        ))}
       </View>
+      <PrimaryButton
+        label="Export CSV"
+        onPress={async () => {
+          try {
+            await saveCsvFile(exportTransactionsCSV(session.repository.all()));
+            setExportMessage("The CSV was saved or handed to the share sheet. Amounts are integer paise.");
+          } catch {
+            setExportMessage("The CSV could not be saved on this device.");
+          }
+        }}
+      />
+      {exportMessage ? <Text style={styles.caption}>{exportMessage}</Text> : null}
       {rows.length === 0 ? <Text style={styles.caption}>No transactions match this filter.</Text> : null}
       {rows.map((transaction) => {
         const open = openId === transaction.id;
         const selected = chosen[transaction.id] ?? transaction.categoryID;
         return (
           <GlassCard key={transaction.id}>
-            <Pressable onPress={() => setOpenId(open ? null : transaction.id)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
+            <Pressable
+              onPress={() => (open ? setOpenId(null) : openEditor(transaction))}
+              style={({ pressed }) => [pressed ? styles.pressed : null]}
+            >
               <TxnRow transaction={transaction} session={session} />
-              <Text style={styles.caption}>{open ? "Hide details" : "Tap for details"}</Text>
+              <Text style={styles.caption}>{open ? "Hide details" : "Tap to edit, confirm, or delete"}</Text>
             </Pressable>
             {open ? (
               <View style={styles.detail}>
-                <Text style={styles.caption}>Category: {categoryName(session, transaction.categoryID)}</Text>
                 <Text style={styles.caption}>Source: {transaction.source}</Text>
                 {transaction.bankReferenceID ? <Text style={styles.caption}>Reference: {transaction.bankReferenceID}</Text> : null}
-                {transaction.notes ? <Text style={styles.caption}>{transaction.notes}</Text> : null}
                 {transaction.reviewStatus === "pendingReview" ? (
                   <>
                     <Text style={styles.label}>Choose a category, then confirm</Text>
@@ -474,6 +524,80 @@ function ActivityScreen({ session, refresh }: { session: LedgerSession; refresh:
                     />
                   </>
                 ) : null}
+                <Text style={styles.label}>Edit this entry</Text>
+                <TextInput value={editAmount} onChangeText={setEditAmount} keyboardType="decimal-pad" style={styles.input} placeholder="Amount" />
+                <TextInput value={editMerchant} onChangeText={setEditMerchant} style={styles.input} placeholder="Merchant or payer" />
+                <TextInput value={editDate} onChangeText={setEditDate} style={styles.input} placeholder="Date DD-MM-YYYY" />
+                <TextInput value={editNotes} onChangeText={setEditNotes} style={styles.input} placeholder="Notes" />
+                <Text style={styles.label}>Type</Text>
+                <View style={styles.rowWrap}>
+                  {ENTRY_TYPES.concat(["Reversal"]).map((type) => (
+                    <Chip key={type} label={type} active={editType === type} onPress={() => setEditType(type)} />
+                  ))}
+                </View>
+                <Text style={styles.label}>Method</Text>
+                <View style={styles.rowWrap}>
+                  {PAYMENT_METHODS.map((method) => (
+                    <Chip key={method} label={method} active={editMethod === method} onPress={() => setEditMethod(method)} />
+                  ))}
+                </View>
+                <Text style={styles.label}>Category</Text>
+                <View style={styles.rowWrap}>
+                  {categories.map((category) => (
+                    <Chip key={category.id} label={category.name} active={editCategory === category.id} onPress={() => setEditCategory(category.id)} />
+                  ))}
+                </View>
+                <PrimaryButton
+                  label="Save changes"
+                  onPress={async () => {
+                    const paise = parsePaise(editAmount);
+                    const date = parseBankDate(editDate);
+                    if (paise == null || paise <= 0) {
+                      setEditMessage("Enter an amount greater than zero.");
+                      return;
+                    }
+                    if (!date) {
+                      setEditMessage("Enter a date as DD-MM-YYYY.");
+                      return;
+                    }
+                    try {
+                      session.updateTransaction(transaction.id, {
+                        amountPaise: paise,
+                        merchant: editMerchant.trim() || transaction.merchant,
+                        categoryID: editCategory || transaction.categoryID,
+                        transactionType: editType,
+                        paymentMethod: editMethod,
+                        transactionDate: date,
+                        notes: editNotes.trim() ? editNotes.trim() : null,
+                      });
+                      await session.persist();
+                      setEditMessage("Saved on this device.");
+                      refresh();
+                    } catch (error) {
+                      setEditMessage(error instanceof Error ? error.message : "The entry could not be updated.");
+                    }
+                  }}
+                />
+                <PrimaryButton
+                  label="Delete this entry"
+                  onPress={() => {
+                    const run = async () => {
+                      session.deleteTransaction(transaction.id);
+                      await session.persist();
+                      setOpenId(null);
+                      refresh();
+                    };
+                    if (Platform.OS === "web") {
+                      if (typeof window !== "undefined" && window.confirm("Delete this entry from this device? There is no cloud copy.")) void run();
+                    } else {
+                      Alert.alert("Delete this entry?", "It will be removed from this device. There is no cloud copy.", [
+                        { text: "Cancel", style: "cancel" },
+                        { text: "Delete", style: "destructive", onPress: () => void run() },
+                      ]);
+                    }
+                  }}
+                />
+                {editMessage ? <Text style={styles.body}>{editMessage}</Text> : null}
               </View>
             ) : null}
           </GlassCard>
@@ -492,20 +616,22 @@ function CaptureScreen({
   refresh: () => void;
   onOpenTab: (tab: Tab) => void;
 }) {
-  const [page, setPage] = useState<CapturePage>("paste");
+  const [page, setPage] = useState<CapturePage>("manual");
   return (
     <ScrollView contentContainerStyle={styles.pad}>
       <Text style={styles.title}>Capture</Text>
       <View style={styles.rowWrap}>
+        <Chip label="Entry" active={page === "manual"} onPress={() => setPage("manual")} />
         <Chip label="Paste" active={page === "paste"} onPress={() => setPage("paste")} />
         <Chip label="CSV" active={page === "csv"} onPress={() => setPage("csv")} />
         <Chip label="Receipt" active={page === "receipt"} onPress={() => setPage("receipt")} />
-        <Chip label="Cash" active={page === "cash"} onPress={() => setPage("cash")} />
+        <Chip label="Recurring" active={page === "recurring"} onPress={() => setPage("recurring")} />
       </View>
+      {page === "manual" ? <ManualForm session={session} refresh={refresh} /> : null}
       {page === "paste" ? <PasteForm session={session} refresh={refresh} onOpenTab={onOpenTab} /> : null}
       {page === "csv" ? <CsvForm session={session} refresh={refresh} /> : null}
       {page === "receipt" ? <ReceiptForm session={session} refresh={refresh} /> : null}
-      {page === "cash" ? <CashForm session={session} refresh={refresh} /> : null}
+      {page === "recurring" ? <RecurringForm session={session} refresh={refresh} /> : null}
     </ScrollView>
   );
 }
@@ -684,18 +810,63 @@ function ReceiptForm({ session, refresh }: { session: LedgerSession; refresh: ()
   );
 }
 
-function CashForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+function categoriesForType(session: LedgerSession, type: TransactionType) {
+  const group: CategoryGroup | null =
+    type === "Income" ? "income" : type === "Investment" ? "investment" : type === "Transfer" ? "transfer" : type === "Expense" || type === "Refund" ? "consumption" : null;
+  const all = session.state.categories;
+  if (!group) return all;
+  const matched = all.filter((item) => item.group === group || item.group === "system" || item.isCustom);
+  return matched.length > 0 ? matched : all;
+}
+
+function defaultCategoryForType(type: TransactionType): string {
+  if (type === "Income") return CategoryID.income;
+  if (type === "Investment") return CategoryID.sip;
+  if (type === "Transfer") return CategoryID.transfers;
+  return CategoryID.food;
+}
+
+function defaultMethodForType(type: TransactionType): PaymentMethod {
+  if (type === "Income" || type === "Transfer") return "Bank Transfer";
+  if (type === "Investment") return "Investment";
+  return "UPI";
+}
+
+function ManualForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+  const [type, setType] = useState<TransactionType>("Expense");
+  const [method, setMethod] = useState<PaymentMethod>("UPI");
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
+  const [date, setDate] = useState(formatIndiaDate(nowIso()));
+  const [notes, setNotes] = useState("");
   const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
   const [message, setMessage] = useState("");
-  const categories = session.state.categories.filter((item) => item.group === "consumption");
+  const categories = categoriesForType(session, type);
+  const chooseType = (next: TransactionType) => {
+    setType(next);
+    setMethod(defaultMethodForType(next));
+    setCategoryID(defaultCategoryForType(next));
+  };
   return (
     <Card>
-      <Text style={styles.heading}>Manual cash</Text>
-      <Text style={styles.caption}>Cash is never auto-detected. Enter rupees and paise, for example 120.50.</Text>
+      <Text style={styles.heading}>Add an entry</Text>
+      <Text style={styles.caption}>Expense, income, transfer, investment, refund, or cash. Enter rupees and paise, for example 120.50.</Text>
+      <Text style={styles.label}>Type</Text>
+      <View style={styles.rowWrap}>
+        {ENTRY_TYPES.map((item) => (
+          <Chip key={item} label={item} active={type === item} onPress={() => chooseType(item)} />
+        ))}
+      </View>
+      <Text style={styles.label}>Method</Text>
+      <View style={styles.rowWrap}>
+        {PAYMENT_METHODS.map((item) => (
+          <Chip key={item} label={item} active={method === item} onPress={() => setMethod(item)} />
+        ))}
+      </View>
       <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={styles.input} placeholder="Amount" />
-      <TextInput value={merchant} onChangeText={setMerchant} style={styles.input} placeholder="Merchant" />
+      <TextInput value={merchant} onChangeText={setMerchant} style={styles.input} placeholder={type === "Income" ? "Payer or source" : "Merchant or payee"} />
+      <TextInput value={date} onChangeText={setDate} style={styles.input} placeholder="Date DD-MM-YYYY" />
+      <TextInput value={notes} onChangeText={setNotes} style={styles.input} placeholder="Notes, optional" />
       <Text style={styles.label}>Category</Text>
       <View style={styles.rowWrap}>
         {categories.map((category) => (
@@ -703,28 +874,159 @@ function CashForm({ session, refresh }: { session: LedgerSession; refresh: () =>
         ))}
       </View>
       <PrimaryButton
-        label="Save cash expense"
+        label="Save entry"
         onPress={async () => {
           const paise = parsePaise(amount);
+          const parsedDate = parseBankDate(date);
           if (paise == null || paise <= 0) {
             setMessage("Enter an amount greater than zero.");
             return;
           }
-          const outcome = session.addCash({
+          if (!parsedDate) {
+            setMessage("Enter a date as DD-MM-YYYY.");
+            return;
+          }
+          const outcome = session.addManual({
             amountPaise: paise,
             currencyCode: "INR",
-            merchant: merchant.trim() || "Cash",
+            merchant: merchant.trim() || (type === "Income" ? "Income" : method === "Cash" ? "Cash" : "Entry"),
             categoryID,
-            transactionType: "Expense",
-            transactionDate: nowIso(),
-            notes: null,
+            transactionType: type,
+            paymentMethod: method,
+            transactionDate: parsedDate,
+            notes: notes.trim() ? notes.trim() : null,
           });
           setMessage(outcomeSummary(outcome));
+          if (outcome.kind === "confirmed" || outcome.kind === "needsReview") {
+            setAmount("");
+            setMerchant("");
+            setNotes("");
+          }
           await session.persist();
           refresh();
         }}
       />
       {message ? <Text style={styles.body}>{message}</Text> : null}
+    </Card>
+  );
+}
+
+function RecurringForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+  const [type, setType] = useState<TransactionType>("Expense");
+  const [method, setMethod] = useState<PaymentMethod>("Bank Transfer");
+  const [frequency, setFrequency] = useState<RecurrenceFrequency>("monthly");
+  const [amount, setAmount] = useState("");
+  const [merchant, setMerchant] = useState("");
+  const [date, setDate] = useState(formatIndiaDate(nowIso()));
+  const [notes, setNotes] = useState("");
+  const [categoryID, setCategoryID] = useState<string>(CategoryID.rent);
+  const [message, setMessage] = useState("");
+  const categories = categoriesForType(session, type);
+  const rules = session.state.recurringRules ?? [];
+  return (
+    <Card>
+      <Text style={styles.heading}>Recurring entries</Text>
+      <Text style={styles.caption}>Rent, salary, SIP, or a subscription posts on this device when the app opens on or after the due date.</Text>
+      <Text style={styles.label}>Type</Text>
+      <View style={styles.rowWrap}>
+        {ENTRY_TYPES.filter((item) => item !== "Refund").map((item) => (
+          <Chip
+            key={item}
+            label={item}
+            active={type === item}
+            onPress={() => {
+              setType(item);
+              setMethod(defaultMethodForType(item));
+              setCategoryID(item === "Expense" ? CategoryID.rent : defaultCategoryForType(item));
+            }}
+          />
+        ))}
+      </View>
+      <Text style={styles.label}>Repeats</Text>
+      <View style={styles.rowWrap}>
+        {RECURRENCE.map((item) => (
+          <Chip key={item} label={item} active={frequency === item} onPress={() => setFrequency(item)} />
+        ))}
+      </View>
+      <Text style={styles.label}>Method</Text>
+      <View style={styles.rowWrap}>
+        {PAYMENT_METHODS.map((item) => (
+          <Chip key={item} label={item} active={method === item} onPress={() => setMethod(item)} />
+        ))}
+      </View>
+      <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={styles.input} placeholder="Amount" />
+      <TextInput value={merchant} onChangeText={setMerchant} style={styles.input} placeholder="Name" />
+      <TextInput value={date} onChangeText={setDate} style={styles.input} placeholder="Next date DD-MM-YYYY" />
+      <TextInput value={notes} onChangeText={setNotes} style={styles.input} placeholder="Notes, optional" />
+      <Text style={styles.label}>Category</Text>
+      <View style={styles.rowWrap}>
+        {categories.map((category) => (
+          <Chip key={category.id} label={category.name} active={categoryID === category.id} onPress={() => setCategoryID(category.id)} />
+        ))}
+      </View>
+      <PrimaryButton
+        label="Save recurring rule"
+        onPress={async () => {
+          const paise = parsePaise(amount);
+          const parsedDate = parseBankDate(date);
+          if (paise == null || paise <= 0) {
+            setMessage("Enter an amount greater than zero.");
+            return;
+          }
+          if (!parsedDate) {
+            setMessage("Enter a date as DD-MM-YYYY.");
+            return;
+          }
+          session.addRecurringRule({
+            amountPaise: paise,
+            merchant: merchant.trim() || "Recurring",
+            categoryID,
+            transactionType: type,
+            paymentMethod: method,
+            notes: notes.trim() ? notes.trim() : null,
+            frequency,
+            nextDate: parsedDate,
+          });
+          const posted = session.applyDueRecurring();
+          setAmount("");
+          setMerchant("");
+          setNotes("");
+          setMessage(posted > 0 ? `Saved. ${posted} due entr${posted === 1 ? "y" : "ies"} posted on this device.` : "Saved. Nothing is due yet.");
+          await session.persist();
+          refresh();
+        }}
+      />
+      {message ? <Text style={styles.body}>{message}</Text> : null}
+      {rules.length === 0 ? <Text style={styles.caption}>No recurring rules yet.</Text> : null}
+      {rules.map((rule) => (
+        <View key={rule.id} style={styles.listRow}>
+          <Text style={styles.heading}>{rule.merchant}</Text>
+          <Text style={styles.caption}>
+            {displayPaise(rule.amountPaise)} · {rule.frequency} · next {formatIndiaDate(rule.nextDate)} · {rule.active ? "On" : "Paused"}
+          </Text>
+          <View style={styles.rowWrap}>
+            <Chip
+              label={rule.active ? "Pause" : "Resume"}
+              active={rule.active}
+              onPress={async () => {
+                session.setRecurringActive(rule.id, !rule.active);
+                if (!rule.active) session.applyDueRecurring();
+                await session.persist();
+                refresh();
+              }}
+            />
+            <Chip
+              label="Delete"
+              active={false}
+              onPress={async () => {
+                session.deleteRecurringRule(rule.id);
+                await session.persist();
+                refresh();
+              }}
+            />
+          </View>
+        </View>
+      ))}
     </Card>
   );
 }
@@ -1006,10 +1308,75 @@ function SettingsScreen({
 }) {
   const [backupOpen, setBackupOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryGroup, setCategoryGroup] = useState<CategoryGroup>("consumption");
+  const [categoryMessage, setCategoryMessage] = useState("");
+  const [exportMessage, setExportMessage] = useState("");
   if (backupOpen) return <BackupScreen session={session} refresh={refresh} onBack={() => setBackupOpen(false)} />;
   return (
     <ScrollView contentContainerStyle={styles.pad}>
       <Text style={styles.title}>Settings</Text>
+      <Card>
+        <Text style={styles.heading}>Custom categories</Text>
+        <TextInput value={categoryName} onChangeText={setCategoryName} style={styles.input} placeholder="Category name" />
+        <View style={styles.rowWrap}>
+          {(["consumption", "income", "investment", "transfer"] as CategoryGroup[]).map((group) => (
+            <Chip key={group} label={group} active={categoryGroup === group} onPress={() => setCategoryGroup(group)} />
+          ))}
+        </View>
+        <PrimaryButton
+          label="Add category"
+          onPress={async () => {
+            if (!categoryName.trim()) {
+              setCategoryMessage("Enter a category name.");
+              return;
+            }
+            session.addCustomCategory(categoryName, categoryGroup);
+            setCategoryName("");
+            setCategoryMessage("The category is stored on this device.");
+            await session.persist();
+            refresh();
+          }}
+        />
+        {categoryMessage ? <Text style={styles.caption}>{categoryMessage}</Text> : null}
+        {session.state.categories.filter((item) => item.isCustom).length === 0 ? (
+          <Text style={styles.caption}>No custom categories yet.</Text>
+        ) : (
+          session.state.categories
+            .filter((item) => item.isCustom)
+            .map((item) => (
+              <View key={item.id} style={styles.splitRow}>
+                <Text style={styles.body}>{item.name}</Text>
+                <Chip
+                  label="Remove"
+                  active={false}
+                  onPress={async () => {
+                    const problem = session.deleteCustomCategory(item.id);
+                    setCategoryMessage(problem ?? "The custom category was removed.");
+                    await session.persist();
+                    refresh();
+                  }}
+                />
+              </View>
+            ))
+        )}
+      </Card>
+      <Card>
+        <Text style={styles.heading}>Export transactions</Text>
+        <Text style={styles.caption}>CSV is the portable export. Amounts stay integer paise. PDF and Excel are not written.</Text>
+        <PrimaryButton
+          label="Export CSV"
+          onPress={async () => {
+            try {
+              await saveCsvFile(exportTransactionsCSV(session.repository.all()));
+              setExportMessage("The CSV was saved or handed to the share sheet.");
+            } catch {
+              setExportMessage("The CSV could not be saved on this device.");
+            }
+          }}
+        />
+        {exportMessage ? <Text style={styles.caption}>{exportMessage}</Text> : null}
+      </Card>
       <Card>
         <View style={styles.switchRow}>
           <Text style={styles.body}>Show sample data</Text>
@@ -1267,6 +1634,24 @@ async function readUri(uri: string): Promise<string> {
   } catch {
     const response = await fetch(uri);
     return response.text();
+  }
+}
+
+async function saveCsvFile(csv: string): Promise<void> {
+  if (Platform.OS === "web" && typeof document !== "undefined") {
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "MyMoneyTracker-transactions.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    return;
+  }
+  const file = new File(Paths.cache, "MyMoneyTracker-transactions.csv");
+  await file.write(csv);
+  if (await Sharing.isAvailableAsync()) {
+    await Sharing.shareAsync(file.uri);
   }
 }
 

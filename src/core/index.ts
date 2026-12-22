@@ -10,5 +10,6 @@ export * from "./stores";
 export * from "./ownAccount";
 export * from "./receipt";
 export * from "./demo";
+export * from "./recurring";
 export * from "./accounting";
 export * from "./dateParser";

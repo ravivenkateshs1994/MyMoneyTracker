@@ -43,6 +43,7 @@ export function emptyLedger(exportedAt: string): PersonalLedgerState {
     goals: [],
     settings: defaultSettings(),
     ownAccounts: [],
+    recurringRules: [],
   };
 }
 
@@ -165,6 +166,12 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
     if (!goalIDs.has(goal.id)) goals.push(goal);
   }
 
+  const recurringRules = [...(current.recurringRules ?? [])];
+  const recurringIDs = new Set(recurringRules.map((item) => item.id));
+  for (const rule of incoming.recurringRules ?? []) {
+    if (!recurringIDs.has(rule.id)) recurringRules.push(rule);
+  }
+
   const corrections = [...current.merchantCorrections];
   const correctionKeys = new Set(corrections.map((item) => item.merchantKey));
   for (const correction of incoming.merchantCorrections) {
@@ -196,6 +203,7 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
     goals,
     settings: current.settings,
     ownAccounts: accounts,
+    recurringRules,
   };
 }
 

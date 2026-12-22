@@ -19,6 +19,7 @@ import type {
   ExtractedFields,
   IngestionOutcome,
   ManualCashEntry,
+  ManualEntry,
   PaymentMethod,
   ReceiptExtraction,
   ReviewItem,
@@ -108,7 +109,13 @@ export class IngestionPipeline {
   }
 
   ingestCash(entry: ManualCashEntry): IngestionOutcome {
-    if (entry.amountPaise <= 0) return { kind: "rejected", reason: "Enter an amount greater than zero." };
+    return this.ingestManual({ ...entry, paymentMethod: "Cash" });
+  }
+
+  ingestManual(entry: ManualEntry): IngestionOutcome {
+    if (!Number.isInteger(entry.amountPaise) || entry.amountPaise <= 0) {
+      return { kind: "rejected", reason: "Enter an amount greater than zero." };
+    }
     if (!this.catalog.contains(entry.categoryID)) {
       return { kind: "rejected", reason: "Choose a category that exists in the catalog." };
     }
@@ -118,12 +125,15 @@ export class IngestionPipeline {
     fields.merchant = entry.merchant;
     fields.transactionDate = entry.transactionDate;
     fields.dateIsExplicit = true;
-    fields.paymentMethod = "Cash";
+    fields.paymentMethod = entry.paymentMethod;
     fields.status = "posted";
     fields.direction = entry.transactionType === "Income" || entry.transactionType === "Refund" ? "credit" : "debit";
     if (entry.categoryID === CategoryID.cashWithdrawal) fields.isCashWithdrawal = true;
+    if (entry.categoryID === CategoryID.creditCardPayment) fields.isLiabilitySettlement = true;
+    if (entry.categoryID === CategoryID.transfers) fields.isOwnAccountHint = true;
     if (entry.categoryID === CategoryID.sip || entry.transactionType === "Investment") fields.isInvestment = true;
     if (entry.categoryID === CategoryID.sip) fields.isSIP = true;
+    if (entry.transactionType === "Income") fields.isIncomeHint = true;
     const note = entry.notes ? cleanedDisplay(entry.notes) : null;
     const existing = this.repository.all();
     const result = this.interpretFields({
@@ -140,6 +150,59 @@ export class IngestionPipeline {
     });
     this.apply(result);
     return result.outcome;
+  }
+
+  updateTransaction(
+    id: string,
+    patch: {
+      amountPaise?: number;
+      merchant?: string;
+      categoryID?: string;
+      transactionType?: TransactionType;
+      paymentMethod?: PaymentMethod;
+      transactionDate?: string;
+      notes?: string | null;
+    },
+  ): Transaction {
+    const txn = this.repository.transaction(id);
+    if (!txn) throw new StoreError("The transaction was not found.");
+    if (patch.amountPaise != null) {
+      if (!Number.isInteger(patch.amountPaise) || patch.amountPaise <= 0) {
+        throw new StoreError("Enter an amount greater than zero.");
+      }
+      txn.amountPaise = patch.amountPaise;
+    }
+    if (patch.merchant != null) txn.merchant = cleanedDisplay(patch.merchant);
+    if (patch.categoryID != null) {
+      if (!this.catalog.contains(patch.categoryID)) throw new StoreError("Unknown category.");
+      txn.categoryID = patch.categoryID;
+    }
+    if (patch.transactionType != null) txn.transactionType = patch.transactionType;
+    if (patch.paymentMethod != null) txn.paymentMethod = patch.paymentMethod;
+    if (patch.transactionDate != null) txn.transactionDate = patch.transactionDate;
+    if (patch.notes !== undefined) txn.notes = patch.notes;
+    txn.direction = txn.transactionType === "Income" || txn.transactionType === "Refund" ? "credit" : "debit";
+    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.categoryID);
+    this.repository.upsert(txn);
+    const review = this.reviewQueue.pending().find((item) => item.id === id);
+    if (review) this.reviewQueue.upsert({ ...review, transaction: txn });
+    if (txn.reviewStatus === "confirmed" && (txn.transactionType === "Expense" || txn.transactionType === "Investment")) {
+      this.learn(txn.merchant, txn.categoryID);
+    }
+    return txn;
+  }
+
+  deleteTransaction(id: string): void {
+    const txn = this.repository.transaction(id);
+    if (!txn) throw new StoreError("The transaction was not found.");
+    for (const other of this.repository.all()) {
+      if (other.voidedByTransactionID === id) {
+        other.voidedByTransactionID = null;
+        this.repository.upsert(other);
+      }
+    }
+    this.repository.delete(id);
+    this.reviewQueue.remove(id);
   }
 
   ingestReceipt(receipt: ReceiptExtraction): IngestionOutcome {
