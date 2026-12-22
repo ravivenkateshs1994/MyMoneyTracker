@@ -3,8 +3,9 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
     "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
@@ -14,6 +15,6 @@
     "isolatedModules": true,
     "types": ["jest", "vite/client", "node"]
   },
-  "include": ["web", "server", "api", "src", "__tests__", "vite.config.ts"],
+  "include": ["web", "server", "api", "src", "__tests__"],
   "exclude": ["node_modules", "dist"]
 }
