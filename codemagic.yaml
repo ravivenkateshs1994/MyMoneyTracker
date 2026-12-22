@@ -32,6 +32,16 @@ workflows:
         script: npx expo prebuild --platform ios --non-interactive
       - name: Install CocoaPods
         script: cd ios && pod install
+      - name: Bundle the iOS JavaScript
+        script: |
+          mkdir -p "$CM_BUILD_DIR/build/ios-bundle"
+          npx expo export:embed \
+            --platform ios \
+            --dev false \
+            --entry-file index.ts \
+            --bundle-output "$CM_BUILD_DIR/build/ios-bundle/main.jsbundle" \
+            --assets-dest "$CM_BUILD_DIR/build/ios-bundle/assets" \
+            --bytecode
       - name: Archive an unsigned Release build
         script: |
           xcodebuild \
