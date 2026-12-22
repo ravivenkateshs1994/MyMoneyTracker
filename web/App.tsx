@@ -24,6 +24,7 @@ import {
   CategoryIcon,
   ChartIcon,
   CheckIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   CompassIcon,
   EditIcon,
@@ -375,7 +376,7 @@ function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: numb
   const fmt = (ym: { year: number; month: number }) => `${ym.year}-${String(ym.month).padStart(2, "0")}`;
   return (
     <div className="monthnav">
-      <button className="iconbtn" type="button" aria-label="Older month" disabled={offset <= -back} onClick={() => setOffset(offset - 1)}>‹</button>
+      <button className="iconbtn" type="button" aria-label="Older month" disabled={offset <= -back} onClick={() => setOffset(offset - 1)}><ChevronLeftIcon size={18} /></button>
       <input
         className="monthpick"
         type="month"
@@ -392,7 +393,7 @@ function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: numb
           setOffset(Math.max(-back, Math.min(forward, next)));
         }}
       />
-      <button className="iconbtn" type="button" aria-label="Newer month" disabled={offset >= forward} onClick={() => setOffset(offset + 1)}>›</button>
+      <button className="iconbtn" type="button" aria-label="Newer month" disabled={offset >= forward} onClick={() => setOffset(offset + 1)}><ChevronRightIcon size={18} /></button>
     </div>
   );
 }
@@ -445,7 +446,7 @@ function HomeScreen({ session, username, refresh, onNotify, onAdd, onOpenPlan, o
       <div className="screen-grid home-grid">
       <section className="col-main">
       <div className="weekwrap">
-        <button className="iconbtn" type="button" aria-label="Older week" disabled={weekShift <= -800} onClick={() => setWeekShift((value) => Math.max(-800, value - 1))}>‹</button>
+        <button className="iconbtn" type="button" aria-label="Older week" disabled={weekShift <= -800} onClick={() => setWeekShift((value) => Math.max(-800, value - 1))}><ChevronLeftIcon size={18} /></button>
         <div className="week">
           {days.map((iso, index) => {
             const day = indiaParts(iso);
@@ -460,7 +461,7 @@ function HomeScreen({ session, username, refresh, onNotify, onAdd, onOpenPlan, o
             );
           })}
         </div>
-        <button className="iconbtn" type="button" aria-label="Newer week" disabled={weekShift >= 0} onClick={() => setWeekShift((value) => Math.min(0, value + 1))}>›</button>
+        <button className="iconbtn" type="button" aria-label="Newer week" disabled={weekShift >= 0} onClick={() => setWeekShift((value) => Math.min(0, value + 1))}><ChevronRightIcon size={18} /></button>
       </div>
       <div className="hero">You spent<br /><em>{displayPaise(daySpend)}</em> {viewingToday ? "today." : `on ${parts.day} ${MONTHS[parts.month - 1]}.`}</div>
       <p>{MONTHS[month.month - 1]} · {displayPaise(figures.consumptionExpensePaise)}{budget?.overallLimitPaise ? ` of ${displayPaise(budget.overallLimitPaise)}` : ""}</p>
