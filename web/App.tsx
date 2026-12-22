@@ -369,15 +369,29 @@ function Shell({ session, username, tick, refresh, onLock }: { session: LedgerSe
 
 function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: number; setOffset: (value: number) => void; back?: number; forward?: number }) {
   const now = yearMonthContaining(nowIso());
+  const current = addMonths(now, offset) ?? now;
+  const minMonth = addMonths(now, -back) ?? now;
+  const maxMonth = addMonths(now, forward) ?? now;
+  const fmt = (ym: { year: number; month: number }) => `${ym.year}-${String(ym.month).padStart(2, "0")}`;
   return (
     <div className="monthnav">
       <button className="iconbtn" type="button" aria-label="Older month" disabled={offset <= -back} onClick={() => setOffset(offset - 1)}>‹</button>
-      <select className="monthpick" value={offset} onChange={(event) => setOffset(Number(event.target.value))}>
-        {monthOffsetsFromNow(now, back, forward).map((value) => {
-          const item = addMonths(now, value);
-          return item ? <option key={value} value={value}>{MONTHS[item.month - 1]} {item.year}</option> : null;
-        })}
-      </select>
+      <input
+        className="monthpick"
+        type="month"
+        aria-label="Select month"
+        value={fmt(current)}
+        min={fmt(minMonth)}
+        max={fmt(maxMonth)}
+        onChange={(event) => {
+          const [yStr, mStr] = event.target.value.split("-");
+          const year = Number(yStr);
+          const month = Number(mStr);
+          if (!year || !month) return;
+          const next = (year - now.year) * 12 + (month - now.month);
+          setOffset(Math.max(-back, Math.min(forward, next)));
+        }}
+      />
       <button className="iconbtn" type="button" aria-label="Newer month" disabled={offset >= forward} onClick={() => setOffset(offset + 1)}>›</button>
     </div>
   );
