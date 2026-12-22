@@ -9,4 +9,4 @@ yarn-error.*
 *.pem
 .env
 .env*.local
-data/
+/data/
