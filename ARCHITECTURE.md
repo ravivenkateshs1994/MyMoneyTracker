@@ -22,7 +22,7 @@ A free Apple Account signature lasts 7 days. AltStore refreshes it while AltServ
 
 There is no user id and no registration. Settings, budgets, goals, categories, merchant corrections, own-account hints, the review queue, and transactions live in one local ledger.
 
-Capture still accepts only text you paste, a CSV you pick, receipt lines you paste, or cash you type. The app does not read the SMS inbox or other apps' notifications.
+Capture accepts text you paste, a CSV you pick, receipt lines you paste, cash you type, or a bank message a Shortcut hands over through `mymoneytracker://capture?text=`. The app does not read the SMS inbox or other apps' notifications. A Message automation can forward each new matching text as it arrives. It cannot import older inbox messages.
 
 ## Money
 

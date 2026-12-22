@@ -73,4 +73,4 @@ If the signature expires, the on-device ledger stays on the phone. Refresh or re
 
 ## Currency and privacy
 
-The personal edition is INR. Capture accepts pasted text. The app does not read the SMS inbox.
+The personal edition is INR. Capture accepts pasted text or a message a Shortcut hands over. The app does not read the SMS inbox. Setup for that automation is in `AUTOMATION.md`.

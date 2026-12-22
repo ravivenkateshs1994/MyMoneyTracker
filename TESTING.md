@@ -31,6 +31,7 @@ Synthetic text only. No real accounts, card numbers, or message dumps.
 - PBKDF2-HMAC-SHA256 known answers, an encrypted round trip that does not contain the password, rejection of a short password, a wrong password, a tampered ciphertext, and an excessive iteration count.
 - Backup merge that skips the same id, the same bank reference, and the same amount/day/merchant/method, without overwriting budgets, goals, or settings.
 - Replace, which drops current rows only through `replacingAll`, and a preview that reports a refund whose original expense is missing.
+- Shortcut capture links that carry a URL-encoded synthetic bank message, and links that are not a capture handoff.
 
 ## CI
 

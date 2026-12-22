@@ -26,6 +26,7 @@ Demo mode is off unless you turn it on. The sample rows are labelled and can be 
 
 - It does not read the SMS inbox.
 - It does not read other apps' notifications.
+- A Shortcut may hand over one new message the user chose to automate. That text is parsed on the device and is not kept as the raw SMS.
 - It does not sign in to Gmail or any other mailbox.
 - It does not upload statements for parsing. PDF and XLSX are refused. Export CSV locally.
 - It does not cancel subscriptions. Insights only describe what the local history shows.

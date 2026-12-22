@@ -1,12 +1,14 @@
 import { StatusBar } from "expo-status-bar";
+import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as Notifications from "expo-notifications";
 import * as Sharing from "expo-sharing";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   SafeAreaView,
@@ -31,22 +33,27 @@ import {
   recommendEmergencyFund,
   summarizeMonth,
 } from "./src/core/planning";
+import { bankMessage, parseMessage } from "./src/core/parser";
 import { receiptExtraction } from "./src/core/receipt";
 import { affectsTotals, outcomeSummary, type RestorePreview, type Transaction } from "./src/core/types";
 import { commitCSV, previewCSV, readyRowNumbers } from "./src/data/csv";
 import { utf8Bytes, utf8Text } from "./src/data/bytes";
+import { CategoryGlyph, DonutChart, GlassCard, MiniBars, ProgressTrack, ScreenBackground, TabGlyph } from "./src/client/glass";
+import { captureTextFromUrl } from "./src/client/incomingCapture";
 import { LedgerSession, newGoalId } from "./src/client/session";
-import { theme } from "./src/client/theme";
+import { colorForCategory, theme } from "./src/client/theme";
 
 type Tab = "home" | "activity" | "capture" | "plan" | "settings";
 type PlanPage = "overview" | "budget" | "goals" | "investments" | "reports";
 type CapturePage = "paste" | "csv" | "receipt" | "cash";
+type ActivityFilter = "all" | "review" | "confirmed";
 
 export default function App() {
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const [tick, setTick] = useState(0);
+  const [pendingCaptures, setPendingCaptures] = useState<string[]>([]);
 
   useEffect(() => {
     LedgerSession.open()
@@ -57,21 +64,49 @@ export default function App() {
       .catch(() => setError("The on-device store could not be opened. Nothing was sent to a server."));
   }, []);
 
+  useEffect(() => {
+    const enqueue = (url: string | null | undefined) => {
+      const text = captureTextFromUrl(url);
+      if (!text) return;
+      setPendingCaptures((current) => (current.includes(text) ? current : [...current, text]));
+    };
+    void Linking.getInitialURL().then(enqueue);
+    const subscription = Linking.addEventListener("url", ({ url }) => enqueue(url));
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!session || pendingCaptures.length === 0) return;
+    if (session.state.settings.faceIDLockEnabled && !unlocked) return;
+    if (!session.state.settings.onboardingComplete) return;
+    const batch = pendingCaptures;
+    setPendingCaptures([]);
+    void (async () => {
+      for (const text of batch) session.ingestPasted(text, "shortcut");
+      await session.persist();
+      setTick((value) => value + 1);
+    })();
+  }, [session, unlocked, pendingCaptures]);
+
   const refresh = () => setTick((value) => value + 1);
 
   if (error) {
     return (
-      <SafeAreaView style={styles.screen}>
-        <Text style={styles.title}>Local store unavailable</Text>
-        <Text style={styles.body}>{error}</Text>
-      </SafeAreaView>
+      <ScreenBackground>
+        <SafeAreaView style={styles.screen}>
+          <Text style={styles.title}>Local store unavailable</Text>
+          <Text style={styles.body}>{error}</Text>
+        </SafeAreaView>
+      </ScreenBackground>
     );
   }
   if (!session) {
     return (
-      <SafeAreaView style={styles.screen}>
-        <Text style={styles.body}>Opening the local store</Text>
-      </SafeAreaView>
+      <ScreenBackground>
+        <SafeAreaView style={styles.screen}>
+          <Text style={styles.body}>Opening the local store</Text>
+        </SafeAreaView>
+      </ScreenBackground>
     );
   }
   if (session.state.settings.faceIDLockEnabled && !unlocked) {
@@ -113,11 +148,13 @@ function LockedView({ onUnlock }: { onUnlock: () => void }) {
     void unlock();
   }, []);
   return (
-    <SafeAreaView style={styles.screen}>
-      <Text style={styles.title}>MyMoneyTracker is locked</Text>
-      <Text style={styles.body}>{message}</Text>
-      <PrimaryButton label="Unlock" onPress={() => void unlock()} />
-    </SafeAreaView>
+    <ScreenBackground>
+      <SafeAreaView style={styles.screen}>
+        <Text style={styles.title}>MyMoneyTracker is locked</Text>
+        <Text style={styles.body}>{message}</Text>
+        <PrimaryButton label="Unlock" onPress={() => void unlock()} />
+      </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
@@ -126,6 +163,7 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
   const [upi, setUpi] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   return (
+    <ScreenBackground>
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.pad}>
         <Text style={styles.title}>MyMoneyTracker</Text>
@@ -154,6 +192,7 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
         />
       </ScrollView>
     </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
@@ -169,39 +208,71 @@ function Root({
   onLock: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("home");
+  const pendingCount = session.repository.all().filter((txn) => txn.reviewStatus === "pendingReview").length;
+  void tick;
   return (
-    <SafeAreaView style={styles.screen}>
-      <StatusBar style="dark" />
-      <View style={{ flex: 1 }}>
-        {tab === "home" ? <HomeScreen session={session} tick={tick} /> : null}
-        {tab === "activity" ? <ActivityScreen session={session} refresh={refresh} /> : null}
-        {tab === "capture" ? <CaptureScreen session={session} refresh={refresh} /> : null}
-        {tab === "plan" ? <PlanScreen session={session} refresh={refresh} /> : null}
-        {tab === "settings" ? <SettingsScreen session={session} refresh={refresh} onLock={onLock} /> : null}
-      </View>
-      <View style={styles.tabs}>
-        {(
-          [
-            ["home", "Home"],
-            ["activity", "Activity"],
-            ["capture", "Capture"],
-            ["plan", "Plan"],
-            ["settings", "Settings"],
-          ] as Array<[Tab, string]>
-        ).map(([id, label]) => (
-          <Pressable key={id} onPress={() => setTab(id)} style={styles.tab}>
-            <Text style={[styles.tabLabel, tab === id ? styles.tabActive : null]}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </SafeAreaView>
+    <ScreenBackground>
+      <SafeAreaView style={styles.screen}>
+        <StatusBar style="dark" />
+        <View style={{ flex: 1 }}>
+          {tab === "home" ? <HomeScreen session={session} tick={tick} onOpenTab={setTab} /> : null}
+          {tab === "activity" ? <ActivityScreen session={session} refresh={refresh} /> : null}
+          {tab === "capture" ? <CaptureScreen session={session} refresh={refresh} onOpenTab={setTab} /> : null}
+          {tab === "plan" ? <PlanScreen session={session} refresh={refresh} /> : null}
+          {tab === "settings" ? <SettingsScreen session={session} refresh={refresh} onLock={onLock} /> : null}
+        </View>
+        <View style={styles.tabDock}>
+          <GlassCard compact style={styles.tabGlass}>
+            <View style={styles.tabs}>
+              {(
+                [
+                  ["home", "Home"],
+                  ["activity", "Activity"],
+                  ["capture", "Capture"],
+                  ["plan", "Plan"],
+                  ["settings", "Settings"],
+                ] as Array<[Tab, string]>
+              ).map(([id, label]) => (
+                <Pressable
+                  key={id}
+                  onPress={() => setTab(id)}
+                  style={({ pressed }) => [styles.tab, tab === id ? styles.tabSelected : null, pressed ? styles.pressed : null]}
+                >
+                  <TabGlyph name={id} active={tab === id} />
+                  <Text style={[styles.tabLabel, tab === id ? styles.tabActive : null]}>{label}</Text>
+                  {id === "activity" && pendingCount > 0 ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeLabel}>{pendingCount}</Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              ))}
+            </View>
+          </GlassCard>
+        </View>
+      </SafeAreaView>
+    </ScreenBackground>
   );
 }
 
-function HomeScreen({ session, tick }: { session: LedgerSession; tick: number }) {
+function HomeScreen({
+  session,
+  tick,
+  onOpenTab,
+}: {
+  session: LedgerSession;
+  tick: number;
+  onOpenTab: (tab: Tab) => void;
+}) {
+  const [monthOffset, setMonthOffset] = useState(0);
   const transactions = session.repository.all();
-  const month = yearMonthContaining(nowIso());
+  const month = addMonths(yearMonthContaining(nowIso()), monthOffset) ?? yearMonthContaining(nowIso());
   const figures = summarizeMonth(transactions, month);
+  const pending = transactions.filter((txn) => txn.reviewStatus === "pendingReview");
+  const recent = transactions
+    .filter((txn) => txn.reviewStatus === "confirmed")
+    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate))
+    .slice(0, 4);
   const insights = generateInsights({
     current: figures,
     previous: null,
@@ -210,23 +281,125 @@ function HomeScreen({ session, tick }: { session: LedgerSession; tick: number })
     emergency: null,
     transactionsInMonth: transactions,
   });
+  const historyMonths = [5, 4, 3, 2, 1, 0].flatMap((back) => {
+    const item = addMonths(month, -back);
+    return item ? [item] : [];
+  });
+  const history = cashFlowPoints(transactions, historyMonths);
+  const savedPaise = figures.incomePaise - figures.consumptionExpensePaise;
+  const monthBudget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
+  const remainingBudgetPaise =
+    monthBudget?.overallLimitPaise != null ? monthBudget.overallLimitPaise - figures.consumptionExpensePaise : null;
+  const totals = categoryTotals(transactions, month);
+  const subscriptions = detectSubscriptions(transactions).slice(0, 2);
   void tick;
   return (
     <ScrollView contentContainerStyle={styles.pad}>
-      <Text style={styles.title}>Dashboard</Text>
+      <Text style={styles.kicker}>THIS MONTH</Text>
+      <Text style={styles.title}>Overview</Text>
+      <View style={styles.monthBar}>
+        <Pressable onPress={() => setMonthOffset((value) => value - 1)} style={({ pressed }) => [styles.monthButton, pressed ? styles.pressed : null]}>
+          <Text style={styles.monthButtonLabel}>Previous</Text>
+        </Pressable>
+        <Text style={styles.heading}>{yearMonthLabel(month)}</Text>
+        <Pressable
+          onPress={() => setMonthOffset((value) => Math.min(0, value + 1))}
+          disabled={monthOffset >= 0}
+          style={({ pressed }) => [styles.monthButton, monthOffset >= 0 ? styles.buttonDisabled : null, pressed ? styles.pressed : null]}
+        >
+          <Text style={styles.monthButtonLabel}>Next</Text>
+        </Pressable>
+      </View>
+      {pending.length > 0 ? (
+        <Pressable onPress={() => onOpenTab("activity")} style={({ pressed }) => [styles.banner, pressed ? styles.pressed : null]}>
+          <Text style={styles.heading}>{pending.length} waiting for review</Text>
+          <Text style={styles.caption}>Open Activity to confirm a category or leave the row pending.</Text>
+        </Pressable>
+      ) : null}
       {transactions.filter(affectsTotals).length === 0 ? (
         <Card>
           <Text style={styles.heading}>No confirmed transactions</Text>
           <Text style={styles.caption}>Paste a message, import a CSV, or add cash. Demo numbers stay off until you enable them in Settings.</Text>
+          <PrimaryButton label="Capture a transaction" onPress={() => onOpenTab("capture")} />
         </Card>
       ) : null}
+      {subscriptions.length > 0 ? (
+        <>
+          <Text style={styles.kicker}>UPCOMING</Text>
+          <View style={styles.grid}>
+            {subscriptions.map((item) => (
+              <GlassCard key={item.merchantKey} style={styles.summaryCard}>
+                <Text style={styles.heading}>{displayPaise(item.typicalAmountPaise)}</Text>
+                <Text style={styles.caption}>{item.name}</Text>
+                <Text style={styles.caption}>{item.nextEstimatedDate ? `Estimate · ${formatIndiaDate(item.nextEstimatedDate)}` : "Estimate"}</Text>
+              </GlassCard>
+            ))}
+          </View>
+        </>
+      ) : null}
       <View style={styles.grid}>
-        <Summary title="Income" paise={figures.incomePaise} caption={yearMonthLabel(month)} />
-        <Summary title="Spending" paise={figures.consumptionExpensePaise} caption="After refunds" />
-        <Summary title="Invested" paise={figures.investmentContributionPaise} caption="Not everyday spending" />
-        <Summary title="Net" paise={figures.netCashFlowPaise} caption="Income − spending − invested" />
+        <GlassCard style={styles.summaryCard} onPress={() => onOpenTab("plan")}>
+          <Text style={styles.caption}>Total income</Text>
+          <Text style={styles.metric}>{displayPaise(figures.incomePaise)}</Text>
+          <MiniBars values={history.map((point) => point.incomePaise)} color={theme.income} />
+        </GlassCard>
+        <GlassCard style={styles.summaryCard} onPress={() => onOpenTab("plan")}>
+          <Text style={styles.caption}>Saved this month</Text>
+          <Text style={styles.metric}>{displayPaise(savedPaise)}</Text>
+          <MiniBars values={history.map((point) => point.incomePaise - point.expensePaise)} color={theme.savings} />
+        </GlassCard>
       </View>
+      <GlassCard>
+        <View style={styles.splitRow}>
+          <Pressable onPress={() => onOpenTab("activity")} style={{ flex: 1 }}>
+            <Text style={styles.caption}>Total spent</Text>
+            <Text style={styles.metric}>{displayPaise(figures.consumptionExpensePaise)}</Text>
+          </Pressable>
+          <Pressable onPress={() => onOpenTab("plan")} style={{ flex: 1 }}>
+            <Text style={styles.caption}>{remainingBudgetPaise == null ? "Invested" : "Remaining budget"}</Text>
+            <Text style={styles.metric}>
+              {remainingBudgetPaise == null ? displayPaise(figures.investmentContributionPaise) : displayPaise(remainingBudgetPaise)}
+            </Text>
+          </Pressable>
+        </View>
+        <ProgressTrack
+          milli={
+            monthBudget?.overallLimitPaise
+              ? Math.trunc((figures.consumptionExpensePaise * 1000) / monthBudget.overallLimitPaise)
+              : figures.incomePaise > 0
+                ? Math.trunc((figures.consumptionExpensePaise * 1000) / figures.incomePaise)
+                : 0
+          }
+          color={theme.spent}
+        />
+      </GlassCard>
+      {totals.length > 0 ? (
+        <GlassCard>
+          {totals.map((item) => {
+            const share = figures.consumptionExpensePaise > 0 ? Math.trunc((item.paise * 1000) / figures.consumptionExpensePaise) : 0;
+            return (
+              <View key={item.categoryID} style={styles.categorySpendRow}>
+                <Text style={styles.body}>{displayPaise(item.paise)}</Text>
+                <View style={{ flex: 1 }}>
+                  <ProgressTrack milli={share} color={colorForCategory(item.categoryID)} />
+                </View>
+                <CategoryGlyph categoryID={item.categoryID} size={32} />
+                <Text style={styles.caption}>{item.name}</Text>
+              </View>
+            );
+          })}
+        </GlassCard>
+      ) : null}
       <Summary title="Available balance" paise={figures.availableBalancePaise} caption="Shown only when a balance you trust is supplied" />
+      {recent.length > 0 ? (
+        <Card>
+          <Text style={styles.heading}>Recent</Text>
+          {recent.map((transaction) => (
+            <TxnRow key={transaction.id} transaction={transaction} session={session} />
+          ))}
+          <PrimaryButton label="See all activity" onPress={() => onOpenTab("activity")} />
+        </Card>
+      ) : null}
       {insights.map((insight) => (
         <Card key={insight.id}>
           <Text style={styles.heading}>{insight.title}</Text>
@@ -238,39 +411,87 @@ function HomeScreen({ session, tick }: { session: LedgerSession; tick: number })
 }
 
 function ActivityScreen({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const pending = session.repository.all().filter((txn) => txn.reviewStatus === "pendingReview");
-  const confirmed = session.repository.all().filter((txn) => txn.reviewStatus === "confirmed");
+  const [filter, setFilter] = useState<ActivityFilter>("all");
+  const [query, setQuery] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const needle = query.trim().toLowerCase();
+  const rows = session.repository
+    .all()
+    .filter((txn) => {
+      if (filter === "review" && txn.reviewStatus !== "pendingReview") return false;
+      if (filter === "confirmed" && txn.reviewStatus !== "confirmed") return false;
+      if (!needle) return true;
+      return `${txn.merchant} ${txn.transactionType} ${txn.paymentMethod}`.toLowerCase().includes(needle);
+    })
+    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+  const categories = session.state.categories.length > 0 ? session.state.categories : [];
   return (
     <ScrollView contentContainerStyle={styles.pad}>
       <Text style={styles.title}>Transactions</Text>
-      {pending.length > 0 ? <Text style={styles.heading}>Needs review</Text> : null}
-      {pending.map((transaction) => (
-        <Card key={transaction.id}>
-          <TxnRow transaction={transaction} />
-          <PrimaryButton
-            label="Confirm suggested category"
-            onPress={async () => {
-              session.confirm(transaction.id);
-              await session.persist();
-              refresh();
-            }}
-          />
-        </Card>
-      ))}
-      <Text style={styles.heading}>Confirmed</Text>
-      {confirmed.length === 0 ? <Text style={styles.caption}>Reviewed and manual entries appear here.</Text> : null}
-      {confirmed
-        .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate))
-        .map((transaction) => (
-          <Card key={transaction.id}>
-            <TxnRow transaction={transaction} />
-          </Card>
-        ))}
+      <TextInput value={query} onChangeText={setQuery} placeholder="Search merchant, type, or method" style={styles.input} />
+      <View style={styles.rowWrap}>
+        <Chip label="All" active={filter === "all"} onPress={() => setFilter("all")} />
+        <Chip label="Needs review" active={filter === "review"} onPress={() => setFilter("review")} />
+        <Chip label="Confirmed" active={filter === "confirmed"} onPress={() => setFilter("confirmed")} />
+      </View>
+      {rows.length === 0 ? <Text style={styles.caption}>No transactions match this filter.</Text> : null}
+      {rows.map((transaction) => {
+        const open = openId === transaction.id;
+        const selected = chosen[transaction.id] ?? transaction.categoryID;
+        return (
+          <GlassCard key={transaction.id}>
+            <Pressable onPress={() => setOpenId(open ? null : transaction.id)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
+              <TxnRow transaction={transaction} session={session} />
+              <Text style={styles.caption}>{open ? "Hide details" : "Tap for details"}</Text>
+            </Pressable>
+            {open ? (
+              <View style={styles.detail}>
+                <Text style={styles.caption}>Category: {categoryName(session, transaction.categoryID)}</Text>
+                <Text style={styles.caption}>Source: {transaction.source}</Text>
+                {transaction.bankReferenceID ? <Text style={styles.caption}>Reference: {transaction.bankReferenceID}</Text> : null}
+                {transaction.notes ? <Text style={styles.caption}>{transaction.notes}</Text> : null}
+                {transaction.reviewStatus === "pendingReview" ? (
+                  <>
+                    <Text style={styles.label}>Choose a category, then confirm</Text>
+                    <View style={styles.rowWrap}>
+                      {categories.map((category) => (
+                        <Chip
+                          key={category.id}
+                          label={category.name}
+                          active={selected === category.id}
+                          onPress={() => setChosen((current) => ({ ...current, [transaction.id]: category.id }))}
+                        />
+                      ))}
+                    </View>
+                    <PrimaryButton
+                      label="Confirm this category"
+                      onPress={async () => {
+                        session.confirm(transaction.id, selected);
+                        await session.persist();
+                        refresh();
+                      }}
+                    />
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+          </GlassCard>
+        );
+      })}
     </ScrollView>
   );
 }
 
-function CaptureScreen({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+function CaptureScreen({
+  session,
+  refresh,
+  onOpenTab,
+}: {
+  session: LedgerSession;
+  refresh: () => void;
+  onOpenTab: (tab: Tab) => void;
+}) {
   const [page, setPage] = useState<CapturePage>("paste");
   return (
     <ScrollView contentContainerStyle={styles.pad}>
@@ -281,7 +502,7 @@ function CaptureScreen({ session, refresh }: { session: LedgerSession; refresh: 
         <Chip label="Receipt" active={page === "receipt"} onPress={() => setPage("receipt")} />
         <Chip label="Cash" active={page === "cash"} onPress={() => setPage("cash")} />
       </View>
-      {page === "paste" ? <PasteForm session={session} refresh={refresh} /> : null}
+      {page === "paste" ? <PasteForm session={session} refresh={refresh} onOpenTab={onOpenTab} /> : null}
       {page === "csv" ? <CsvForm session={session} refresh={refresh} /> : null}
       {page === "receipt" ? <ReceiptForm session={session} refresh={refresh} /> : null}
       {page === "cash" ? <CashForm session={session} refresh={refresh} /> : null}
@@ -289,13 +510,57 @@ function CaptureScreen({ session, refresh }: { session: LedgerSession; refresh: 
   );
 }
 
-function PasteForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+function PasteForm({
+  session,
+  refresh,
+  onOpenTab,
+}: {
+  session: LedgerSession;
+  refresh: () => void;
+  onOpenTab: (tab: Tab) => void;
+}) {
   const [text, setText] = useState("");
   const [result, setResult] = useState("");
+  const [clipMessage, setClipMessage] = useState("");
+  const preview = text.trim() ? parseMessage(bankMessage(text)) : null;
   return (
     <Card>
       <Text style={styles.heading}>Paste a message</Text>
       <TextInput value={text} onChangeText={setText} multiline style={[styles.input, { minHeight: 140 }]} />
+      <PrimaryButton
+        label="Paste from clipboard"
+        onPress={async () => {
+          try {
+            const clip = await Clipboard.getStringAsync();
+            if (!clip.trim()) {
+              setClipMessage("The clipboard is empty.");
+              return;
+            }
+            setText(clip);
+            setClipMessage("");
+            setResult("");
+          } catch {
+            setClipMessage("Clipboard access is not available here. Paste into the box instead.");
+          }
+        }}
+      />
+      {preview ? (
+        <View style={styles.preview}>
+          <Text style={styles.heading}>Live preview</Text>
+          <Text style={styles.body}>
+            {preview.fields.amountPaise != null ? displayPaise(preview.fields.amountPaise, preview.fields.currencyCode) : "No amount yet"}
+          </Text>
+          <Text style={styles.caption}>
+            {preview.fields.merchant ?? "Unknown merchant"} · {preview.fields.paymentMethod}
+            {preview.fields.transactionDate ? ` · ${formatIndiaDate(preview.fields.transactionDate)}` : ""}
+          </Text>
+          {preview.warnings.map((warning) => (
+            <Text key={warning} style={styles.warning}>
+              {warning}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       <PrimaryButton
         label="Parse on this device"
         disabled={text.trim().length === 0}
@@ -307,9 +572,15 @@ function PasteForm({ session, refresh }: { session: LedgerSession; refresh: () =
           refresh();
         }}
       />
-      {result ? <Text style={styles.body}>{result}</Text> : null}
+      {clipMessage ? <Text style={styles.warning}>{clipMessage}</Text> : null}
+      {result ? (
+        <View style={styles.preview}>
+          <Text style={styles.body}>{result}</Text>
+          <PrimaryButton label="Open activity" onPress={() => onOpenTab("activity")} />
+        </View>
+      ) : null}
       <Text style={styles.caption}>
-        This does not read your SMS inbox or other apps' notifications. Capture accepts text you paste or that a Shortcut is given.
+        This does not read your SMS inbox or other apps' notifications. A Shortcuts Message automation can hand each new bank text to this screen. You can also paste a message yourself.
       </Text>
     </Card>
   );
@@ -359,6 +630,7 @@ function CsvForm({ session, refresh }: { session: LedgerSession; refresh: () => 
           >
             <Text style={styles.body}>
               {on ? "☑" : "☐"} {row.suggestedMerchant ?? `Row ${row.rowNumber}`}
+              {row.amountPaise != null ? ` · ${displayPaise(row.amountPaise)}` : ""}
             </Text>
             <Text style={styles.caption}>{row.needsConfirmation ? "Needs confirmation" : row.duplicateOf ? "Duplicate" : "Ready"}</Text>
           </Pressable>
@@ -415,13 +687,21 @@ function ReceiptForm({ session, refresh }: { session: LedgerSession; refresh: ()
 function CashForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
+  const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
   const [message, setMessage] = useState("");
+  const categories = session.state.categories.filter((item) => item.group === "consumption");
   return (
     <Card>
       <Text style={styles.heading}>Manual cash</Text>
       <Text style={styles.caption}>Cash is never auto-detected. Enter rupees and paise, for example 120.50.</Text>
       <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" style={styles.input} placeholder="Amount" />
       <TextInput value={merchant} onChangeText={setMerchant} style={styles.input} placeholder="Merchant" />
+      <Text style={styles.label}>Category</Text>
+      <View style={styles.rowWrap}>
+        {categories.map((category) => (
+          <Chip key={category.id} label={category.name} active={categoryID === category.id} onPress={() => setCategoryID(category.id)} />
+        ))}
+      </View>
       <PrimaryButton
         label="Save cash expense"
         onPress={async () => {
@@ -434,7 +714,7 @@ function CashForm({ session, refresh }: { session: LedgerSession; refresh: () =>
             amountPaise: paise,
             currencyCode: "INR",
             merchant: merchant.trim() || "Cash",
-            categoryID: CategoryID.food,
+            categoryID,
             transactionType: "Expense",
             transactionDate: nowIso(),
             notes: null,
@@ -459,7 +739,7 @@ function PlanScreen({ session, refresh }: { session: LedgerSession; refresh: () 
   const points = cashFlowPoints(transactions, [month]);
   return (
     <ScrollView contentContainerStyle={styles.pad}>
-      <Text style={styles.title}>Planner</Text>
+      <Text style={styles.title}>{page === "reports" ? "Reports" : page === "goals" ? "Savings Goals" : "Planner"}</Text>
       <View style={styles.rowWrap}>
         <Chip label="Overview" active={page === "overview"} onPress={() => setPage("overview")} />
         <Chip label="Budget" active={page === "budget"} onPress={() => setPage("budget")} />
@@ -479,13 +759,26 @@ function PlanScreen({ session, refresh }: { session: LedgerSession; refresh: () 
             ))}
           </Card>
           <Card>
+            <Text style={styles.kicker}>BY CATEGORY</Text>
             <Text style={styles.heading}>Spending by category</Text>
             {totals.length === 0 ? <Text style={styles.caption}>No confirmed spending in this month.</Text> : null}
-            {totals.map((item) => (
-              <Text key={item.categoryID} style={styles.body}>
-                {item.name}: {displayPaise(item.paise)}
-              </Text>
-            ))}
+            {totals.length > 0 ? (
+              <DonutChart slices={totals.map((item) => ({ color: colorForCategory(item.categoryID), paise: item.paise }))} />
+            ) : null}
+            <View style={styles.legend}>
+              {totals.map((item) => {
+                const share = figures.consumptionExpensePaise > 0 ? Math.trunc((item.paise * 1000) / figures.consumptionExpensePaise) : 0;
+                return (
+                  <View key={item.categoryID} style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: colorForCategory(item.categoryID) }]} />
+                    <Text style={styles.caption}>{item.name}</Text>
+                    <Text style={[styles.caption, { color: colorForCategory(item.categoryID) }]}>
+                      {Math.trunc(share / 10)}.{Math.abs(share % 10)}%
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
             <Text style={styles.caption}>Stored amounts stay integer paise.</Text>
           </Card>
         </>
@@ -500,22 +793,60 @@ function PlanScreen({ session, refresh }: { session: LedgerSession; refresh: () 
           {transactions
             .filter((txn) => affectsTotals(txn) && txn.flags.countsAsInvestment)
             .map((transaction) => (
-              <TxnRow key={transaction.id} transaction={transaction} />
+              <TxnRow key={transaction.id} transaction={transaction} session={session} />
             ))}
         </Card>
       ) : null}
       {page === "reports" ? (
-        <Card>
-          {transactions.filter(affectsTotals).length === 0 ? <Text style={styles.caption}>Reports use confirmed local transactions only.</Text> : null}
-          <Text style={styles.body}>Income {displayPaise(figures.incomePaise)}</Text>
-          <Text style={styles.body}>Spending {displayPaise(figures.consumptionExpensePaise)}</Text>
-          <Text style={styles.body}>Invested {displayPaise(figures.investmentContributionPaise)}</Text>
-          <Text style={styles.body}>Net {displayPaise(figures.netCashFlowPaise)}</Text>
-          <Text style={styles.body}>
-            Savings rate {figures.savingsRateMilli == null ? "—" : `${Math.trunc(figures.savingsRateMilli / 10)}.${Math.abs(figures.savingsRateMilli % 10)}%`}
-          </Text>
-          <Text style={styles.caption}>Savings rate is (income − consumption) / income. It is blank when income is not positive.</Text>
-        </Card>
+        <>
+          <Card>
+            <Text style={styles.kicker}>BY CATEGORY</Text>
+            {totals.length === 0 ? <Text style={styles.caption}>Reports use confirmed local transactions only.</Text> : null}
+            {totals.length > 0 ? (
+              <DonutChart slices={totals.map((item) => ({ color: colorForCategory(item.categoryID), paise: item.paise }))} />
+            ) : null}
+            <View style={styles.legend}>
+              {totals.map((item) => {
+                const share = figures.consumptionExpensePaise > 0 ? Math.trunc((item.paise * 1000) / figures.consumptionExpensePaise) : 0;
+                return (
+                  <View key={item.categoryID} style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: colorForCategory(item.categoryID) }]} />
+                    <Text style={styles.caption}>{item.name}</Text>
+                    <Text style={[styles.caption, { color: colorForCategory(item.categoryID) }]}>
+                      {Math.trunc(share / 10)}.{Math.abs(share % 10)}%
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </Card>
+          <Text style={styles.kicker}>SPENDING</Text>
+          {totals.map((item) => {
+            const share = figures.consumptionExpensePaise > 0 ? Math.trunc((item.paise * 1000) / figures.consumptionExpensePaise) : 0;
+            return (
+              <GlassCard key={item.categoryID}>
+                <View style={styles.spendRow}>
+                  <CategoryGlyph categoryID={item.categoryID} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.heading}>{item.name}</Text>
+                    <ProgressTrack milli={share} color={colorForCategory(item.categoryID)} />
+                  </View>
+                  <Text style={styles.heading}>{displayPaise(item.paise)}</Text>
+                </View>
+              </GlassCard>
+            );
+          })}
+          <Card>
+            <Text style={styles.body}>Income {displayPaise(figures.incomePaise)}</Text>
+            <Text style={styles.body}>Spending {displayPaise(figures.consumptionExpensePaise)}</Text>
+            <Text style={styles.body}>Invested {displayPaise(figures.investmentContributionPaise)}</Text>
+            <Text style={styles.body}>Net {displayPaise(figures.netCashFlowPaise)}</Text>
+            <Text style={styles.body}>
+              Savings rate {figures.savingsRateMilli == null ? "—" : `${Math.trunc(figures.savingsRateMilli / 10)}.${Math.abs(figures.savingsRateMilli % 10)}%`}
+            </Text>
+            <Text style={styles.caption}>Savings rate is (income − consumption) / income. It is blank when income is not positive.</Text>
+          </Card>
+        </>
       ) : null}
     </ScrollView>
   );
@@ -560,6 +891,7 @@ function BudgetForm({ session, refresh }: { session: LedgerSession; refresh: () 
           <Text style={styles.caption}>
             {displayPaise(item.spentPaise)} of {displayPaise(item.limitPaise)} · {item.warning ?? "Within budget"}
           </Text>
+          <ProgressBar milli={item.usedMilli} />
         </View>
       ))}
       <Text style={styles.caption}>Amounts stay on this device. Leave a field blank to keep that limit unset.</Text>
@@ -570,6 +902,7 @@ function BudgetForm({ session, refresh }: { session: LedgerSession; refresh: () 
 function GoalsForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
+  const [saved, setSaved] = useState<Record<string, string>>({});
   return (
     <Card>
       <Text style={styles.heading}>New goal</Text>
@@ -597,19 +930,65 @@ function GoalsForm({ session, refresh }: { session: LedgerSession; refresh: () =
       />
       {session.state.goals.length === 0 ? (
         <Text style={styles.caption}>Emergency fund, car, home, vacation, education, retirement, or a custom target. Progress uses the amounts you enter.</Text>
-      ) : null}
+      ) : (
+        <View style={styles.grid}>
+          <GlassCard style={styles.summaryCard}>
+            <Text style={styles.caption}>Saved</Text>
+            <Text style={[styles.metric, { color: theme.savings }]}>
+              {displayPaise(session.state.goals.reduce((sum, goal) => sum + goal.currentSavedPaise, 0))}
+            </Text>
+          </GlassCard>
+          <GlassCard style={styles.summaryCard}>
+            <Text style={styles.caption}>Target</Text>
+            <Text style={[styles.metric, { color: theme.income }]}>
+              {displayPaise(session.state.goals.reduce((sum, goal) => sum + goal.targetPaise, 0))}
+            </Text>
+          </GlassCard>
+        </View>
+      )}
       {session.state.goals.map((goal) => {
         const progress = goalProgress(goal, nowIso());
+        const savedShare = progress.progressMilli == null ? "—" : `${Math.trunc(progress.progressMilli / 10)}% Saved`;
         return (
-          <View key={goal.id} style={{ marginTop: 8 }}>
-            <Text style={styles.heading}>{goal.name}</Text>
-            <Text style={styles.caption}>
-              {displayPaise(goal.currentSavedPaise)} saved of {displayPaise(goal.targetPaise)}
-            </Text>
+          <GlassCard key={goal.id}>
+            <View style={styles.spendRow}>
+              <CategoryGlyph categoryID={goal.kind === "Vacation" ? "travel" : goal.kind === "Emergency fund" ? "insurance" : "sip"} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.heading}>{goal.name}</Text>
+                <Text style={styles.caption}>{savedShare}</Text>
+              </View>
+              <View>
+                <Text style={[styles.heading, { color: theme.income }]}>{displayPaise(goal.currentSavedPaise)}</Text>
+                <Text style={styles.caption}>/ {displayPaise(goal.targetPaise)}</Text>
+              </View>
+            </View>
+            <ProgressTrack milli={progress.progressMilli} color={theme.accent} />
+            <View style={styles.splitRow}>
+              <Text style={styles.caption}>{displayPaise(progress.remainingPaise)} remaining</Text>
+              {goal.targetDate ? <Text style={styles.caption}>{formatIndiaDate(goal.targetDate)}</Text> : null}
+            </View>
             {progress.suggestedMonthlyContributionPaise != null ? (
               <Text style={styles.caption}>Estimated monthly set-aside {displayPaise(progress.suggestedMonthlyContributionPaise)}. This is not an investment return.</Text>
             ) : null}
-          </View>
+            <TextInput
+              value={saved[goal.id] ?? ""}
+              onChangeText={(value) => setSaved((current) => ({ ...current, [goal.id]: value }))}
+              keyboardType="decimal-pad"
+              style={styles.input}
+              placeholder="Add saved amount"
+            />
+            <PrimaryButton
+              label="Update saved amount"
+              onPress={async () => {
+                const added = parsePaise(saved[goal.id] ?? "");
+                if (added == null || added <= 0) return;
+                goal.currentSavedPaise += added;
+                setSaved((current) => ({ ...current, [goal.id]: "" }));
+                await session.persist();
+                refresh();
+              }}
+            />
+          </GlassCard>
         );
       })}
     </Card>
@@ -626,6 +1005,7 @@ function SettingsScreen({
   onLock: () => void;
 }) {
   const [backupOpen, setBackupOpen] = useState(false);
+  const [automationOpen, setAutomationOpen] = useState(false);
   if (backupOpen) return <BackupScreen session={session} refresh={refresh} onBack={() => setBackupOpen(false)} />;
   return (
     <ScrollView contentContainerStyle={styles.pad}>
@@ -719,6 +1099,31 @@ function SettingsScreen({
       <Card>
         <Text style={styles.caption}>One person, this device. No registration, analytics, ads, or remote database. Email sync is not implemented.</Text>
       </Card>
+      <Pressable onPress={() => setAutomationOpen((value) => !value)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
+        <GlassCard>
+        <Text style={styles.heading}>Automatic bank messages</Text>
+        <Text style={styles.caption}>{automationOpen ? "Hide setup steps" : "Show setup steps"}</Text>
+        {automationOpen ? (
+          <>
+            <Text style={styles.body}>
+              iPhone does not let this app read the SMS inbox. Shortcuts can still run when a matching bank text arrives and open
+              mymoneytracker://capture with that message.
+            </Text>
+            <Text style={styles.caption}>1. Open Shortcuts → Automation → Message.</Text>
+            <Text style={styles.caption}>2. Match a word your bank texts share, such as debited, credited, or UPI.</Text>
+            <Text style={styles.caption}>3. Turn on Run Immediately, and allow running when locked.</Text>
+            <Text style={styles.caption}>4. Add URL Encode, with Message Content as the input.</Text>
+            <Text style={styles.caption}>5. Add Text: mymoneytracker://capture?text= followed by the encoded result.</Text>
+            <Text style={styles.caption}>6. Add Open URLs, using that text.</Text>
+            <Text style={styles.caption}>
+              The Shortcut hands over only the new message. Older inbox messages are not imported. OTP and declined messages stay rejected.
+            </Text>
+          </>
+        ) : (
+          <Text style={styles.body}>A Shortcut can hand each new matching bank text to Capture. Tap to see the steps.</Text>
+        )}
+        </GlassCard>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -884,23 +1289,40 @@ async function saveBackupFile(archive: Uint8Array): Promise<void> {
   }
 }
 
-function Summary({ title, paise, caption }: { title: string; paise: number | null; caption: string }) {
-  return (
-    <Card>
+function Summary({
+  title,
+  paise,
+  caption,
+  onPress,
+}: {
+  title: string;
+  paise: number | null;
+  caption: string;
+  onPress?: () => void;
+}) {
+  const body = (
+    <>
       <Text style={styles.caption}>{title}</Text>
       <Text style={styles.heading}>{paise == null ? "—" : displayPaise(paise)}</Text>
       <Text style={styles.caption}>{caption}</Text>
-    </Card>
+    </>
+  );
+  if (!onPress) return <Card>{body}</Card>;
+  return (
+    <GlassCard onPress={onPress} style={styles.summaryCard}>
+      {body}
+    </GlassCard>
   );
 }
 
-function TxnRow({ transaction }: { transaction: Transaction }) {
+function TxnRow({ transaction, session }: { transaction: Transaction; session: LedgerSession }) {
   return (
     <View style={styles.txn}>
+      <CategoryGlyph categoryID={transaction.categoryID} />
       <View style={{ flex: 1 }}>
         <Text style={styles.heading}>{transaction.merchant}</Text>
         <Text style={styles.caption}>
-          {transaction.transactionType} · {transaction.paymentMethod} · {formatIndiaDate(transaction.transactionDate)}
+          {transaction.transactionType} · {categoryName(session, transaction.categoryID)} · {formatIndiaDate(transaction.transactionDate)}
         </Text>
         {transaction.reviewStatus === "pendingReview" ? <Text style={styles.warning}>Needs review</Text> : null}
       </View>
@@ -910,12 +1332,16 @@ function TxnRow({ transaction }: { transaction: Transaction }) {
 }
 
 function Card({ children }: { children: React.ReactNode }) {
-  return <View style={styles.card}>{children}</View>;
+  return <GlassCard>{children}</GlassCard>;
 }
 
 function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={[styles.button, disabled ? styles.buttonDisabled : null]}>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.button, disabled ? styles.buttonDisabled : null, pressed && !disabled ? styles.buttonPressed : null]}
+    >
       <Text style={styles.buttonLabel}>{label}</Text>
     </Pressable>
   );
@@ -923,44 +1349,76 @@ function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: (
 
 function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={[styles.chip, active ? styles.chipActive : null]}>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed ? styles.pressed : null]}>
       <Text style={[styles.chipLabel, active ? styles.chipLabelActive : null]}>{label}</Text>
     </Pressable>
   );
 }
 
+function ProgressBar({ milli }: { milli: number | null }) {
+  return <ProgressTrack milli={milli} />;
+}
+
+function categoryName(session: LedgerSession, categoryID: string): string {
+  return session.state.categories.find((item) => item.id === categoryID)?.name ?? categoryID;
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.background },
-  pad: { padding: 16, gap: 12, paddingBottom: 32 },
-  title: { fontSize: 28, fontWeight: "700", color: theme.ink },
-  heading: { fontSize: 16, fontWeight: "600", color: theme.ink },
+  screen: { flex: 1, backgroundColor: "transparent" },
+  pad: { padding: 16, gap: 12, paddingBottom: 120 },
+  kicker: { fontSize: 12, fontWeight: "700", letterSpacing: 1.1, color: theme.muted },
+  title: { fontSize: 34, fontWeight: "800", color: theme.ink, letterSpacing: -0.6 },
+  heading: { fontSize: 16, fontWeight: "700", color: theme.ink },
+  metric: { fontSize: 24, fontWeight: "800", color: theme.ink, letterSpacing: -0.4 },
   body: { fontSize: 15, color: theme.ink },
   caption: { fontSize: 13, color: theme.muted },
   warning: { fontSize: 13, color: theme.warning },
   label: { fontSize: 13, color: theme.muted, marginTop: 8 },
   input: {
     borderWidth: 1,
-    borderColor: theme.border,
-    backgroundColor: theme.card,
-    borderRadius: 10,
-    padding: 10,
+    borderColor: "rgba(255,255,255,0.8)",
+    backgroundColor: "rgba(255,255,255,0.72)",
+    borderRadius: 16,
+    padding: 12,
     color: theme.ink,
   },
-  card: { backgroundColor: theme.card, borderRadius: 16, padding: 14, gap: 6 },
+  card: { backgroundColor: theme.card, borderRadius: 24, padding: 14, gap: 6 },
+  summaryCard: { minWidth: 140, flexGrow: 1, flexBasis: 140 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  button: { backgroundColor: theme.accent, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, alignItems: "center", marginTop: 8 },
+  splitRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  categorySpendRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
+  spendRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  legend: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 6, minWidth: 140 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  button: { backgroundColor: theme.ink, borderRadius: 18, paddingVertical: 13, paddingHorizontal: 14, alignItems: "center", marginTop: 8 },
+  buttonPressed: { opacity: 0.82 },
   buttonDisabled: { opacity: 0.5 },
-  buttonLabel: { color: "#fff", fontWeight: "600" },
-  tabs: { flexDirection: "row", borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card },
-  tab: { flex: 1, paddingVertical: 12, alignItems: "center" },
-  tabLabel: { color: theme.muted, fontSize: 13 },
+  buttonLabel: { color: "#fff", fontWeight: "700" },
+  tabDock: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 4 },
+  tabGlass: { borderRadius: 28 },
+  tabs: { flexDirection: "row", alignItems: "center" },
+  tab: { flex: 1, paddingVertical: 8, alignItems: "center", gap: 3, borderRadius: 18 },
+  tabSelected: { backgroundColor: theme.accentSoft },
+  tabLabel: { color: theme.muted, fontSize: 11 },
   tabActive: { color: theme.accent, fontWeight: "700" },
   switchRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { borderWidth: 1, borderColor: theme.border, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: theme.card },
-  chipActive: { backgroundColor: theme.accent, borderColor: theme.accent },
+  chip: { borderWidth: 1, borderColor: "rgba(255,255,255,0.8)", borderRadius: 18, paddingVertical: 7, paddingHorizontal: 12, backgroundColor: "rgba(255,255,255,0.55)" },
+  chipActive: { backgroundColor: theme.ink, borderColor: theme.ink },
   chipLabel: { color: theme.ink },
   chipLabelActive: { color: "#fff" },
-  listRow: { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: theme.border },
-  txn: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  listRow: { paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "rgba(148,163,184,0.25)" },
+  txn: { flexDirection: "row", alignItems: "center", gap: 10 },
+  pressed: { opacity: 0.8 },
+  monthBar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  monthButton: { borderWidth: 1, borderColor: "rgba(255,255,255,0.8)", borderRadius: 16, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: "rgba(255,255,255,0.55)" },
+  monthButtonLabel: { color: theme.ink, fontWeight: "700" },
+  banner: { backgroundColor: theme.warningSoft, borderRadius: 22, padding: 14, gap: 6, borderWidth: 1, borderColor: "rgba(255,255,255,0.7)" },
+  preview: { backgroundColor: theme.accentSoft, borderRadius: 16, padding: 10, gap: 4, marginTop: 8 },
+  detail: { marginTop: 8, gap: 6 },
+  badge: { position: "absolute", top: 2, right: 8, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: theme.warning, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  badgeLabel: { color: "#fff", fontSize: 11, fontWeight: "700" },
+  track: { height: 8, borderRadius: 8, backgroundColor: theme.track, overflow: "hidden", marginTop: 4 },
+  trackFill: { height: 8, backgroundColor: theme.accent },
 });
