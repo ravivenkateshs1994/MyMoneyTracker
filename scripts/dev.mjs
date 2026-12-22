@@ -11,7 +11,7 @@ function run(command, args) {
   return child;
 }
 
-run("npx", ["tsx", "server/index.ts"]);
+run("npx", ["tsx", "watch", "server/index.ts"]);
 run("npx", ["vite"]);
 
 function shutdown() {
