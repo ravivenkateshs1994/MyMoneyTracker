@@ -1,0 +1,146 @@
+import { CategoryCatalog } from "../core/category";
+import { DEMO_IDS, demoTransactions } from "../core/demo";
+import { newId } from "../core/ids";
+import { addingNewRecords, emptyLedger, previewRestore, replacingAll } from "../core/ledger";
+import { makeOwnAccount } from "../core/ownAccount";
+import { bankMessage } from "../core/parser";
+import { IngestionPipeline } from "../core/pipeline";
+import {
+  InMemoryMerchantCategoryStore,
+  InMemoryOwnAccountRegistry,
+  InMemoryReviewQueue,
+  InMemoryTransactionRepository,
+} from "../core/stores";
+import type {
+  IngestionOutcome,
+  ManualCashEntry,
+  PersonalLedgerState,
+  ReceiptExtraction,
+  RestorePreview,
+  TransactionSource,
+} from "../core/types";
+import { exportBackup, restoreBackup } from "../data/backup";
+import { loadLedger, saveLedger } from "./storage";
+
+export class LedgerSession {
+  state: PersonalLedgerState;
+  repository = new InMemoryTransactionRepository();
+  learning = new InMemoryMerchantCategoryStore();
+  accounts = new InMemoryOwnAccountRegistry();
+  reviews = new InMemoryReviewQueue();
+  pipeline: IngestionPipeline;
+  lastSaveError: string | null = null;
+
+  constructor(state: PersonalLedgerState) {
+    this.state = state;
+    this.pipeline = this.makePipeline();
+    this.hydrate(state);
+  }
+
+  static async open(): Promise<LedgerSession> {
+    const state = await loadLedger();
+    return new LedgerSession(state);
+  }
+
+  snapshot(): PersonalLedgerState {
+    return {
+      schemaVersion: this.state.schemaVersion,
+      edition: this.state.edition,
+      exportedAt: new Date().toISOString(),
+      transactions: this.repository.all(),
+      reviewItems: this.reviews.pending(),
+      categories: this.state.categories,
+      merchantCorrections: this.learning.allCorrections(),
+      budgets: this.state.budgets,
+      goals: this.state.goals,
+      settings: this.state.settings,
+      ownAccounts: this.accounts.accounts(),
+    };
+  }
+
+  async persist(): Promise<void> {
+    this.state = this.snapshot();
+    try {
+      await saveLedger(this.state);
+      this.lastSaveError = null;
+    } catch {
+      this.lastSaveError = "The on-device ledger file could not be saved. Nothing was uploaded.";
+    }
+  }
+
+  ingestPasted(text: string, source: TransactionSource = "sms"): IngestionOutcome {
+    return this.pipeline.ingest(bankMessage(text, null, source));
+  }
+
+  addCash(entry: ManualCashEntry): IngestionOutcome {
+    return this.pipeline.ingestCash(entry);
+  }
+
+  importReceipt(extraction: ReceiptExtraction): IngestionOutcome {
+    return this.pipeline.ingestReceipt(extraction);
+  }
+
+  confirm(id: string, categoryID?: string) {
+    return this.pipeline.confirm(id, categoryID ? { categoryID } : {});
+  }
+
+  addOwnAccount(last4: string, upi: string | null): string | null {
+    const account = makeOwnAccount({
+      label: "My account",
+      accountLast4: last4.trim().length === 0 ? null : last4.trim(),
+      upiID: upi && upi.trim().length > 0 ? upi.trim() : null,
+      kind: "bank",
+    });
+    if (!account) return "Use only the last 4 digits, or a UPI id such as name@bank.";
+    this.accounts.add(account);
+    return null;
+  }
+
+  setDemoMode(enabled: boolean): void {
+    if (enabled) {
+      for (const transaction of demoTransactions()) this.repository.upsert(transaction);
+    } else {
+      for (const id of DEMO_IDS) this.repository.delete(id);
+    }
+    this.state.settings.demoModeEnabled = enabled;
+  }
+
+  async exportEncrypted(password: string): Promise<Uint8Array> {
+    return exportBackup(this.snapshot(), password);
+  }
+
+  async inspectBackup(archive: Uint8Array, password: string): Promise<RestorePreview> {
+    const incoming = await restoreBackup(archive, password);
+    return previewRestore(this.snapshot(), incoming);
+  }
+
+  async restore(archive: Uint8Array, password: string, replaceAll: boolean): Promise<void> {
+    const incoming = await restoreBackup(archive, password);
+    const next = replaceAll ? replacingAll(incoming) : addingNewRecords(this.snapshot(), incoming);
+    this.hydrate(next);
+    await this.persist();
+  }
+
+  private makePipeline(): IngestionPipeline {
+    return new IngestionPipeline({
+      catalog: new CategoryCatalog(this.state.categories.length > 0 ? this.state.categories : CategoryCatalog.standard().categories),
+      learning: this.learning,
+      accounts: this.accounts,
+      repository: this.repository,
+      reviewQueue: this.reviews,
+    });
+  }
+
+  private hydrate(state: PersonalLedgerState): void {
+    this.state = state.categories?.length ? state : { ...emptyLedger(new Date().toISOString()), ...state };
+    this.repository.replaceAll(state.transactions ?? []);
+    this.learning.replace(state.merchantCorrections ?? []);
+    this.accounts.replace(state.ownAccounts ?? []);
+    this.reviews.replace(state.reviewItems ?? []);
+    this.pipeline = this.makePipeline();
+  }
+}
+
+export function newGoalId(): string {
+  return newId();
+}

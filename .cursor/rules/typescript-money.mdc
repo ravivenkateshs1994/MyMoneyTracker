@@ -1,0 +1,8 @@
+# TypeScript money in this repo
+
+- A transaction amount is `amountPaise: number` and must be an integer. It is never negative. Direction and accounting flags carry the sign of cash flow.
+- Only `reviewStatus === "confirmed"` and a null `voidedByTransactionID` affect totals. Use `affectsTotals`.
+- Credit-card purchases are expenses. Credit-card bill payments are liability settlements. Own-account transfers are neither income nor expenses. Refunds reduce spending when linked. Reversals do not create spending. SIP is an investment, not a consumption expense. ATM withdrawals are not spending.
+- Ambiguous or low-confidence parses go to review. Do not auto-confirm them.
+- Backup passwords stay in memory for the call that derives the key. Do not log them or write them to the archive or AsyncStorage.
+- Comments should explain accounting or platform limits, not restate the code.

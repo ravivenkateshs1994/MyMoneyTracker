@@ -1,0 +1,22 @@
+---
+description: Project rules for MyMoneyTracker — privacy, integer money, no cloud
+alwaysApply: true
+---
+
+# MyMoneyTracker
+
+MyMoneyTracker is a one-person, one-device personal finance app built with Expo and TypeScript. The finance engine lives in `src/core`. Backup encryption lives in `src/data`. Keep those layers separate from the React Native screens.
+
+- Do not add accounts, registration, CloudKit, iCloud backup uploads, or a multi-user model.
+- Do not store the backup password. Production backups use PBKDF2-HMAC-SHA256 with 600,000 iterations and AES-GCM.
+- A restore that adds records must not overwrite existing ones. Replacing the on-device ledger requires the explicit replace path.
+
+- Money is integer paise. Do not store or calculate currency as Double or Float. Convert any unavoidable decimal calculation back to paise before it is kept.
+- Do not add Supabase, Firebase, analytics, ads, remote databases, or email sync. The disabled email type stays disabled and stores no credentials.
+- Do not log or persist full account numbers, card numbers, OTPs, CVVs, or complete bank messages. Tests use synthetic fixtures only.
+- Do not claim the app reads the SMS inbox or other apps' notifications. Capture accepts text the user pastes or a Shortcut is given.
+- `npm test` covers the finance engine, CSV import, and encrypted backup. Do not claim a phone install unless it actually happened.
+- PDF and XLSX are not parsed. CSV is the portable import.
+- Demo data loads only when demo mode is explicitly enabled. The default is off.
+- Do not commit secrets or update git config unless the user asks for a commit.
+- Codemagic builds an unsigned IPA. Do not put an Apple ID, password, certificate, or provisioning profile in the repo or in Codemagic for this personal install path. AltStore signs on the user's machine.

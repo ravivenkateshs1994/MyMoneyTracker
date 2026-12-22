@@ -1,0 +1,52 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+        - pattern: master
+          include: true
+          source: true
+    environment:
+      node: 24
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: com.mymoneytracker.personal
+        XCODE_SCHEME: MyMoneyTracker
+        XCODE_WORKSPACE: MyMoneyTracker.xcworkspace
+    scripts:
+      - name: Install npm dependencies
+        script: npm ci
+      - name: Run engine tests
+        script: |
+          npm test
+          npm run typecheck
+      - name: Generate the iOS project
+        script: npx expo prebuild --platform ios --non-interactive
+      - name: Install CocoaPods
+        script: cd ios && pod install
+      - name: Archive an unsigned Release build
+        script: |
+          xcodebuild \
+            -workspace "$CM_BUILD_DIR/ios/$XCODE_WORKSPACE" \
+            -scheme "$XCODE_SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$CM_BUILD_DIR/build/MyMoneyTracker.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM=""
+      - name: Package unsigned IPA
+        script: bash scripts/package-unsigned-ipa.sh
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
