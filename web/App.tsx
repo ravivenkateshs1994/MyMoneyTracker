@@ -148,7 +148,7 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
         <Field label="Authenticator code">
           <input
             inputMode="numeric"
-            autoComplete="one-time-code"
+            autoComplete="off"
             maxLength={6}
             value={mfaCode}
             onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -1745,7 +1745,7 @@ function MfaSettingsCard() {
           <div className="settings-inline" style={{ marginTop: 12 }}>
             <input
               inputMode="numeric"
-              autoComplete="one-time-code"
+              autoComplete="off"
               maxLength={6}
               value={code}
               onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -1777,7 +1777,7 @@ function MfaSettingsCard() {
         <div className="settings-inline" style={{ marginTop: 12 }}>
           <input
             inputMode="numeric"
-            autoComplete="one-time-code"
+            autoComplete="off"
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
