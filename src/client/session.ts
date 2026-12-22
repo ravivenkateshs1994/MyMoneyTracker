@@ -195,6 +195,15 @@ export class LedgerSession {
     return null;
   }
 
+  visibleTransactions() {
+    const all = this.repository.all();
+    if (this.state.settings.demoModeEnabled) {
+      const demos = all.filter((txn) => DEMO_IDS.includes(txn.id));
+      return demos.length > 0 ? demos : demoTransactions();
+    }
+    return all.filter((txn) => !DEMO_IDS.includes(txn.id));
+  }
+
   setDemoMode(enabled: boolean): void {
     if (enabled) {
       for (const transaction of demoTransactions()) this.repository.upsert(transaction);

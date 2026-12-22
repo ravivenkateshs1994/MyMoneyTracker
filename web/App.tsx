@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, addMonths, formatIndiaDate, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
@@ -17,9 +17,34 @@ import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { colorForCategory } from "../src/client/theme";
 import { disableMfa, enableMfa, localStatus, lockApp, loginUser, registerUser, startMfaSetup, verifyMfaLogin } from "./api";
+import {
+  ArrowDownLeftIcon,
+  CalendarIcon,
+  CardIcon,
+  CategoryIcon,
+  ChartIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CompassIcon,
+  EditIcon,
+  HomeIcon,
+  PercentIcon,
+  PlaneIcon,
+  PlusIcon,
+  ReceiptIcon,
+  RepeatIcon,
+  SearchIcon,
+  SlidersIcon,
+  SparklesIcon,
+  TrendingUpIcon,
+  UploadIcon,
+  UsersIcon,
+  WalletIcon,
+  XIcon,
+} from "./icons";
 
 type Tab = "home" | "payments" | "insights" | "split" | "plan";
-type PlanPage = "hub" | "budget" | "subscriptions" | "cards" | "emi" | "income" | "lent" | "days" | "methods" | "trips" | "goals" | "tax" | "deposit" | "import" | "settings";
+type PlanPage = "hub" | "budget" | "subscriptions" | "cards" | "emi" | "income" | "days" | "methods" | "goals" | "import" | "settings";
 type PayFilter = "all" | "spent" | "received";
 
 const WEEK = ["M", "T", "W", "T", "F", "S", "S"];
@@ -31,6 +56,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [userExists, setUserExists] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
+  const [username, setUsername] = useState<string | null>(null);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -41,6 +67,7 @@ export default function App() {
       .then((status) => {
         setUserExists(status.userExists);
         setUnlocked(status.unlocked);
+        setUsername(status.username);
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
@@ -48,6 +75,7 @@ export default function App() {
 
   useEffect(() => {
     if (!unlocked) return;
+    localStatus().then((status) => setUsername(status.username)).catch(() => undefined);
     LedgerSession.open()
       .then(setSession)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The ledger could not be opened."));
@@ -70,7 +98,7 @@ export default function App() {
       />
     );
   }
-  return <Shell session={session} tick={tick} refresh={refresh} onLock={async () => { await lockApp(); setUnlocked(false); setSession(null); }} />;
+  return <Shell session={session} username={username} tick={tick} refresh={refresh} onLock={async () => { await lockApp(); setUnlocked(false); setUsername(null); setSession(null); }} />;
 }
 
 function BrandMark() {
@@ -94,6 +122,15 @@ function Gate({ children }: { children: React.ReactNode }) {
   );
 }
 
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
 function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -107,14 +144,16 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
       <Gate>
         <h1>Two-factor verification.</h1>
         <p>Enter the 6-digit code from your authenticator app (Google Authenticator, Authy, 1Password).</p>
-        <input
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          value={mfaCode}
-          onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-          placeholder="6-digit code"
-        />
+        <Field label="Authenticator code">
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={mfaCode}
+            onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+            placeholder="6-digit code"
+          />
+        </Field>
         {message ? <p className="warn">{message}</p> : null}
         <button className="primary" onClick={async () => {
           try {
@@ -136,9 +175,17 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
     <Gate>
       <h1>{mode === "register" ? "Create your login." : "Sign in."}</h1>
       <p>Your user is stored in Supabase with a PBKDF2 password hash.</p>
-      <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
-      <input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
-      {mode === "register" ? <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat password" /> : null}
+      <Field label="Username">
+        <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
+      </Field>
+      <Field label="Password">
+        <input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
+      </Field>
+      {mode === "register" ? (
+        <Field label="Repeat password">
+          <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat password" />
+        </Field>
+      ) : null}
       {message ? <p className="warn">{message}</p> : null}
       <button className="primary" onClick={async () => {
         try {
@@ -171,8 +218,12 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
     <Gate>
       <h1>See where the month is headed.</h1>
       <p>Type a payment, set a monthly budget, and import a bank statement. The ledger is stored in your Supabase project.</p>
-      <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="Monthly budget" />
-      <input value={income} onChange={(event) => setIncome(event.target.value)} placeholder="Monthly income, optional" />
+      <Field label="Monthly budget (₹)">
+        <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="60000" />
+      </Field>
+      <Field label="Monthly income (₹, optional)">
+        <input value={income} onChange={(event) => setIncome(event.target.value)} placeholder="Optional" />
+      </Field>
       <button className="primary" onClick={async () => {
         const budgetPaise = parsePaise(budget);
         const month = yearMonthContaining(nowIso());
@@ -190,35 +241,128 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
   );
 }
 
-function Shell({ session, tick, refresh, onLock }: { session: LedgerSession; tick: number; refresh: () => void; onLock: () => Promise<void> }) {
+function Shell({ session, username, tick, refresh, onLock }: { session: LedgerSession; username: string | null; tick: number; refresh: () => void; onLock: () => Promise<void> }) {
   const [tab, setTab] = useState<Tab>("home");
   const [adding, setAdding] = useState(false);
   const [planPage, setPlanPage] = useState<PlanPage>("hub");
   const [wrapOpen, setWrapOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [searchFocusTick, setSearchFocusTick] = useState(0);
   void tick;
+
+  const notify = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAdding(false);
+        setWrapOpen(false);
+        return;
+      }
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        setAdding(true);
+      } else if (event.key === "/") {
+        event.preventDefault();
+        setTab("payments");
+        setSearchFocusTick((n) => n + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const navItems: Array<[Tab, string, React.ReactNode]> = [
+    ["home", "Home", <HomeIcon size={16} key="home" />],
+    ["payments", "Payments", <ReceiptIcon size={16} key="payments" />],
+    ["insights", "Insights", <ChartIcon size={16} key="insights" />],
+    ["split", "Split", <UsersIcon size={16} key="split" />],
+    ["plan", "Plan", <CompassIcon size={16} key="plan" />],
+  ];
+
   return (
     <>
       <div className="topline">
         <nav className="brandbar" aria-label="Main navigation">
           <BrandMark />
           <div className="tabs">
-            {([["home", "Home"], ["payments", "Payments"], ["insights", "Insights"], ["split", "Split"], ["plan", "Plan"]] as Array<[Tab, string]>).map(([id, label]) => (
-              <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); if (id === "plan") setPlanPage("hub"); }}>{label}</button>
+            {navItems.map(([id, label, icon]) => (
+              <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); if (id === "plan") setPlanPage("hub"); }}>
+                {icon}
+                <span>{label}</span>
+              </button>
             ))}
           </div>
-          <button className="lockpill" onClick={() => setAdding(true)}>Add</button>
-          <button className="lockpill quiet" onClick={() => void onLock()}>Lock</button>
+          <button
+            className="mobile-wrap-btn"
+            onClick={() => setWrapOpen(true)}
+            aria-label="Weekly wrap"
+            title="Weekly wrap"
+          >
+            <SparklesIcon size={16} />
+          </button>
         </nav>
       </div>
       <div className="shell">
-        {tab === "home" ? <HomeScreen session={session} onAdd={() => setAdding(true)} onOpenPlan={(page) => { setPlanPage(page); setTab("plan"); }} onWrap={() => setWrapOpen(true)} /> : null}
-        {tab === "payments" ? <PaymentsScreen session={session} refresh={refresh} /> : null}
+        {tab === "home" ? (
+          <HomeScreen
+            session={session}
+            username={username}
+            refresh={refresh}
+            onNotify={notify}
+            onAdd={() => setAdding(true)}
+            onOpenPlan={(page) => { setPlanPage(page); setTab("plan"); }}
+            onWrap={() => setWrapOpen(true)}
+          />
+        ) : null}
+        {tab === "payments" ? (
+          <PaymentsScreen
+            session={session}
+            refresh={refresh}
+            onNotify={notify}
+            onAdd={() => setAdding(true)}
+            searchFocusTick={searchFocusTick}
+          />
+        ) : null}
         {tab === "insights" ? <InsightsScreen session={session} /> : null}
         {tab === "split" ? <SplitScreen session={session} refresh={refresh} /> : null}
         {tab === "plan" ? <PlanScreen session={session} refresh={refresh} page={planPage} setPage={setPlanPage} onLock={onLock} /> : null}
       </div>
-      {adding ? <AddSheet session={session} refresh={refresh} onClose={() => setAdding(false)} /> : null}
+      <nav className="mobile-nav" aria-label="Mobile navigation">
+        {navItems.map(([id, label, icon]) => (
+          <button key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); if (id === "plan") setPlanPage("hub"); }}>
+            {icon}
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+      {tab === "payments" ? (
+        <button className="fab" onClick={() => setAdding(true)} aria-label="Add payment" title="Add payment (Shortcut: N)">
+          <PlusIcon size={20} />
+          <span>Add</span>
+          <span className="kbd">N</span>
+        </button>
+      ) : null}
+      {adding ? <AddSheet session={session} refresh={() => { refresh(); notify("Payment saved"); }} onClose={() => setAdding(false)} /> : null}
       {wrapOpen ? <WrapStory session={session} onClose={() => setWrapOpen(false)} /> : null}
+      {toast ? (
+        <div className="toast" role="status" aria-live="polite">
+          <CheckIcon size={15} />
+          <span>{toast}</span>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -239,10 +383,11 @@ function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: numb
   );
 }
 
-function HomeScreen({ session, onAdd, onOpenPlan, onWrap }: { session: LedgerSession; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: () => void }) {
+function HomeScreen({ session, username, refresh, onNotify, onAdd, onOpenPlan, onWrap }: { session: LedgerSession; username: string | null; refresh: () => void; onNotify: (msg: string) => void; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: () => void }) {
   const today = nowIso();
   const [weekShift, setWeekShift] = useState(0);
   const [selectedIso, setSelectedIso] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const days = weekDays(addDays(today, weekShift * 7));
   const focusIso = selectedIso && days.some((iso) => startOfIndiaDay(iso) === startOfIndiaDay(selectedIso))
     ? selectedIso
@@ -252,11 +397,11 @@ function HomeScreen({ session, onAdd, onOpenPlan, onWrap }: { session: LedgerSes
   const parts = indiaParts(focusIso);
   const month = yearMonthContaining(focusIso);
   const viewingToday = startOfIndiaDay(focusIso) === startOfIndiaDay(today);
-  const transactions = session.repository.all().filter((txn) => txn.reviewStatus === "confirmed");
-  const figures = summarizeMonth(session.repository.all(), month);
+  const transactions = session.visibleTransactions().filter((txn) => txn.reviewStatus === "confirmed");
+  const figures = summarizeMonth(session.visibleTransactions(), month);
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
-  const pace = monthPace(session.repository.all(), month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
-  const daySpend = spentOnDay(session.repository.all(), focusIso);
+  const pace = monthPace(session.visibleTransactions(), month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
+  const daySpend = spentOnDay(session.visibleTransactions(), focusIso);
   const [filter, setFilter] = useState<PayFilter>("all");
   const weekday = WEEKDAYS[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
   const visible = transactions
@@ -268,22 +413,29 @@ function HomeScreen({ session, onAdd, onOpenPlan, onWrap }: { session: LedgerSes
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
   const focusRows = visible.filter((txn) => startOfIndiaDay(txn.transactionDate) === startOfIndiaDay(focusIso));
   const earlier = visible.filter((txn) => !focusRows.includes(txn) && days.some((day) => startOfIndiaDay(day) === startOfIndiaDay(txn.transactionDate)));
-  const subs = detectSubscriptions(session.repository.all());
-  const food = categoryTotals(session.repository.all(), month).find((item) => item.categoryID === CategoryID.food);
+  const subs = detectSubscriptions(session.visibleTransactions());
+  const food = categoryTotals(session.visibleTransactions(), month).find((item) => item.categoryID === CategoryID.food);
   return (
     <>
       <div className="topbar">
         <div className="grow kicker">{weekday}, {parts.day} {MONTHS[parts.month - 1]} {parts.year}</div>
-        <button className="iconbtn" onClick={onWrap} aria-label="Weekly wrap">↻</button>
-        <button className="avatar" onClick={() => onOpenPlan("settings")}>You</button>
+        <button className="iconbtn desktop-wrap-btn" onClick={onWrap} aria-label="Weekly wrap" title="Weekly wrap">
+          <SparklesIcon size={16} />
+        </button>
+        <button className="user-pill" onClick={() => onOpenPlan("settings")} title="Account & Settings">
+          <span className="user-initial">{(username?.trim()[0] ?? "U").toUpperCase()}</span>
+          <span className="user-name">{username ?? "Account"}</span>
+        </button>
       </div>
       <p className="eyebrow">Your money, one ledger</p>
+      <div className="screen-grid home-grid">
+      <section className="col-main">
       <div className="weekwrap">
         <button className="iconbtn" type="button" aria-label="Older week" disabled={weekShift <= -800} onClick={() => setWeekShift((value) => Math.max(-800, value - 1))}>‹</button>
         <div className="week">
           {days.map((iso, index) => {
             const day = indiaParts(iso);
-            const spent = spentOnDay(session.repository.all(), iso) > 0;
+            const spent = spentOnDay(session.visibleTransactions(), iso) > 0;
             const isToday = startOfIndiaDay(iso) === startOfIndiaDay(today);
             const isFocus = startOfIndiaDay(iso) === startOfIndiaDay(focusIso);
             return (
@@ -323,33 +475,55 @@ function HomeScreen({ session, onAdd, onOpenPlan, onWrap }: { session: LedgerSes
         ) : null}
         {visible.length > 0 ? (
           <div className="inset split">
-            <span>This week spent {displayPaise(weeklyWrap(session.repository.all(), focusIso).spentPaise)}</span>
+            <span>This week spent {displayPaise(weeklyWrap(session.visibleTransactions(), focusIso).spentPaise)}</span>
             <button className="ghost" onClick={() => onOpenPlan("days")}>See</button>
           </div>
         ) : <p>Add a payment to see this week.</p>}
       </div>
-      <div className="wrap">
+      </section>
+      <section className="col-side">
+      <div className="wrap filter-row">
         {([["all", "All", ""], ["spent", "Spent", "clay"], ["received", "Received", "sage"]] as Array<[PayFilter, string, string]>).map(([item, label, tone]) => (
           <button key={item} className={`pill ${tone} ${filter === item ? "active" : ""}`} onClick={() => setFilter(item)}>{label}</button>
         ))}
       </div>
-      <DayGroup title={viewingToday ? "Today" : `${parts.day} ${MONTHS[parts.month - 1]}`} rows={focusRows} session={session} />
-      {earlier.length > 0 ? <DayGroup title="This week" rows={earlier} session={session} /> : null}
-      {focusRows.length === 0 && earlier.length === 0 ? <button className="primary" onClick={onAdd}>Add a payment</button> : null}
+      <DayGroup title={viewingToday ? "Today" : `${parts.day} ${MONTHS[parts.month - 1]}`} rows={focusRows} session={session} onOpen={setOpenId} />
+      {earlier.length > 0 ? <DayGroup title="This week" rows={earlier} session={session} onOpen={setOpenId} /> : null}
+      {focusRows.length === 0 && earlier.length === 0 ? (
+        <div className="card empty-state">
+          <span className="empty-ico"><SparklesIcon size={22} /></span>
+          <strong>No payments recorded for this week</strong>
+          <p>Tap the + Add button to log your first payment.</p>
+        </div>
+      ) : null}
+      </section>
+      </div>
+      {openId ? (() => {
+        const txn = session.visibleTransactions().find((item) => item.id === openId) ?? null;
+        return txn ? <EditSheet session={session} transaction={txn} refresh={() => { refresh(); onNotify("Payment updated"); }} onClose={() => setOpenId(null)} /> : null;
+      })() : null}
     </>
   );
 }
 
-function PaymentsScreen({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: { session: LedgerSession; refresh: () => void; onNotify: (msg: string) => void; onAdd: () => void; searchFocusTick: number }) {
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
   const [chip, setChip] = useState("All");
+  const [method, setMethod] = useState<string>("All");
   const [openId, setOpenId] = useState<string | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (searchFocusTick > 0) searchRef.current?.focus();
+  }, [searchFocusTick]);
+
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
   const chips = ["All", "Rent", "Investments", "EMI/Bill", "Grocery", "Food", "Travel"];
-  const rows = session.repository.all()
+  const methodChips = ["All", "UPI", "Credit Card", "Debit Card", "Cash", "Net Banking"];
+  const rows = session.visibleTransactions()
     .filter((txn) => yearMonthContains(month, txn.transactionDate))
-    .filter((txn) => `${txn.merchant} ${txn.amountPaise} ${txn.categoryID}`.toLowerCase().includes(query.toLowerCase()) || displayPaise(txn.amountPaise).includes(query))
+    .filter((txn) => `${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}`.toLowerCase().includes(query.toLowerCase()) || displayPaise(txn.amountPaise).includes(query))
     .filter((txn) => {
       if (chip === "All") return true;
       const name = session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? "";
@@ -357,20 +531,62 @@ function PaymentsScreen({ session, refresh }: { session: LedgerSession; refresh:
       if (chip === "Grocery") return /grocer/i.test(name);
       return name.toLowerCase().includes(chip.toLowerCase()) || txn.categoryID === chip.toLowerCase();
     })
+    .filter((txn) => method === "All" || txn.paymentMethod === method)
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+  const totalSpent = rows.filter((txn) => txn.flags.countsAsConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
   const groups = groupByDay(rows);
-  const open = session.repository.all().find((txn) => txn.id === openId) ?? null;
+  const open = session.visibleTransactions().find((txn) => txn.id === openId) ?? null;
+  const hasFilters = Boolean(query.trim()) || chip !== "All" || method !== "All";
   return (
     <>
       <p className="eyebrow">Every payment, one list</p>
-      <div className="split">
+      <div className="split page-head">
         <h1>Payments</h1>
         <MonthNav offset={offset} setOffset={setOffset} />
       </div>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search a shop, an amount or a category" />
+      <div className="screen-grid payments-grid">
+      <aside className="col-filters">
+      <div className="searchbox">
+        <span className="search-ico"><SearchIcon size={16} /></span>
+        <input
+          ref={searchRef}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search shop, amount, category or method (Shortcut: /)"
+        />
+        {query ? (
+          <button className="search-clear" type="button" aria-label="Clear search" onClick={() => setQuery("")}>
+            <XIcon size={14} />
+          </button>
+        ) : null}
+      </div>
       <div className="wrap">{chips.map((item) => <button key={item} className={`pill ${chip === item ? "active" : ""}`} onClick={() => setChip(item)}>{item}</button>)}</div>
-      {groups.map((group) => <DayGroup key={group.title} title={group.title} rows={group.rows} session={session} onOpen={setOpenId} />)}
-      {open ? <EditSheet session={session} transaction={open} refresh={refresh} onClose={() => setOpenId(null)} /> : null}
+      <div className="wrap" style={{ marginTop: 6 }}>{methodChips.map((item) => <button key={item} className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>)}</div>
+      <div className="filter-summary">
+        <span>{rows.length} payment{rows.length === 1 ? "" : "s"} · Spent {displayPaise(totalSpent)}</span>
+        {hasFilters ? (
+          <button className="ghost" onClick={() => { setQuery(""); setChip("All"); setMethod("All"); }}>Clear filters</button>
+        ) : null}
+      </div>
+      </aside>
+      <section className="col-list">
+      {groups.length > 0 ? (
+        groups.map((group) => <DayGroup key={group.title} title={group.title} rows={group.rows} session={session} onOpen={setOpenId} />)
+      ) : (
+        <div className="card empty-state">
+          <span className="empty-ico"><ReceiptIcon size={22} /></span>
+          <strong>{hasFilters ? "No matching payments" : "No payments in this month"}</strong>
+          <p>{hasFilters ? "Try clearing your search or category/method filters." : "Add a payment or import a bank statement to populate this month."}</p>
+          {hasFilters ? (
+            <button className="btn-secondary" style={{ maxWidth: 180, marginTop: 4 }} onClick={() => { setQuery(""); setChip("All"); setMethod("All"); }}>Clear filters</button>
+          ) : (
+            <p style={{ marginTop: 4 }}>Tap the floating + Add button below to add one.</p>
+          )}
+        </div>
+      )}
+      </section>
+      </div>
+      {open ? <EditSheet session={session} transaction={open} refresh={() => { refresh(); onNotify("Payment updated"); }} onClose={() => setOpenId(null)} /> : null}
     </>
   );
 }
@@ -378,13 +594,13 @@ function PaymentsScreen({ session, refresh }: { session: LedgerSession; refresh:
 function InsightsScreen({ session }: { session: LedgerSession }) {
   const [offset, setOffset] = useState(0);
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
-  const figures = summarizeMonth(session.repository.all(), month);
+  const figures = summarizeMonth(session.visibleTransactions(), month);
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
-  const pace = monthPace(session.repository.all(), month, nowIso(), budget?.overallLimitPaise ?? null);
-  const totals = categoryTotals(session.repository.all(), month);
-  const wrap = weeklyWrap(session.repository.all(), nowIso());
+  const pace = monthPace(session.visibleTransactions(), month, nowIso(), budget?.overallLimitPaise ?? null);
+  const totals = categoryTotals(session.visibleTransactions(), month);
+  const wrap = weeklyWrap(session.visibleTransactions(), nowIso());
   const previous = addMonths(month, -1);
-  const previousFigures = previous ? summarizeMonth(session.repository.all(), previous) : null;
+  const previousFigures = previous ? summarizeMonth(session.visibleTransactions(), previous) : null;
   const max = Math.max(pace.projectedPaise, budget?.overallLimitPaise ?? 0, ...pace.cumulative, 1);
   const points = pace.cumulative.map((value, index) => {
     const x = (index / Math.max(1, pace.daysInMonth - 1)) * 320;
@@ -396,10 +612,12 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
   return (
     <>
       <p className="eyebrow">Pace, not just a score</p>
-      <div className="split">
+      <div className="split page-head">
         <h1>Insights</h1>
         <MonthNav offset={offset} setOffset={setOffset} />
       </div>
+      <div className="screen-grid insights-grid">
+      <section className="col-main">
       <div className="wrap">
         <div className="card clay" style={{ minWidth: 96 }}><strong>{compact(wrap.spentPaise)}</strong><p>Last week</p></div>
         <div className="card peri" style={{ minWidth: 96 }}><strong>{compact(previousFigures?.consumptionExpensePaise ?? 0)}</strong><p>{previous ? MONTHS[previous.month - 1] : "Previous"}</p></div>
@@ -417,6 +635,8 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
           {displayPaise(Math.abs(pace.underBudgetPaise))} {pace.underBudgetPaise >= 0 ? "under" : "over"} budget if this pace holds.
         </p>
       ) : null}
+      </section>
+      <section className="col-side">
       <div className="card">
         <div className="split"><h2>In and out</h2><span className="caption">{MONTHS[month.month - 1]}</span></div>
         <div className="grid">
@@ -429,6 +649,8 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
             <strong>{displayPaise(item.paise)}</strong>
           </div>
         ))}
+      </div>
+      </section>
       </div>
     </>
   );
@@ -456,8 +678,12 @@ function SplitScreen({ session, refresh }: { session: LedgerSession; refresh: ()
       {!group ? (
         <div className="card">
           <h2>Create a group</h2>
-          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa trip" />
-          <input value={members} onChange={(event) => setMembers(event.target.value)} placeholder="You, friend, friend" />
+          <Field label="Group name">
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa trip" />
+          </Field>
+          <Field label="Members (comma-separated)">
+            <input value={members} onChange={(event) => setMembers(event.target.value)} placeholder="You, friend, friend" />
+          </Field>
           <button className="primary" onClick={async () => {
             const names = members.split(",").map((item) => item.trim()).filter(Boolean);
             if (!name.trim() || names.length < 2) return;
@@ -502,8 +728,12 @@ function SplitScreen({ session, refresh }: { session: LedgerSession; refresh: ()
             </div>
           ))}
           <div className="card">
-            <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Shared expense" />
-            <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
+            <Field label="Expense title">
+              <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Shared expense" />
+            </Field>
+            <Field label="Amount (₹)">
+              <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
+            </Field>
             <select value={paidBy || group.members[0].id} onChange={(event) => setPaidBy(event.target.value)}>
               {group.members.map((member) => <option key={member.id} value={member.id}>{member.name} paid</option>)}
             </select>
@@ -527,8 +757,12 @@ function SplitScreen({ session, refresh }: { session: LedgerSession; refresh: ()
             }}>Add split</button>
           </div>
           <div className="card">
-            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Another group" />
-            <input value={members} onChange={(event) => setMembers(event.target.value)} placeholder="Members" />
+            <Field label="New group name">
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Another group" />
+            </Field>
+            <Field label="Members (comma-separated)">
+              <input value={members} onChange={(event) => setMembers(event.target.value)} placeholder="Members" />
+            </Field>
             <button className="primary" onClick={async () => {
               const names = members.split(",").map((item) => item.trim()).filter(Boolean);
               if (!name.trim() || names.length < 2) return;
@@ -551,30 +785,26 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   const due = [
     ...session.state.bills.filter((bill) => bill.active).map((bill) => ({ title: bill.name, detail: `Due day ${bill.dueDay}`, amount: bill.amountPaise })),
     ...session.state.emis.map((emi) => ({ title: emi.name, detail: `Due day ${emi.dueDay}`, amount: emi.monthlyPaise })),
-    ...detectSubscriptions(session.repository.all()).map((item) => ({ title: item.name, detail: "Subscription", amount: item.typicalAmountPaise })),
+    ...detectSubscriptions(session.visibleTransactions()).map((item) => ({ title: item.name, detail: "Subscription", amount: item.typicalAmountPaise })),
   ];
   if (page !== "hub") {
     return (
       <>
-        <button className="ghost" onClick={() => setPage("hub")}>‹ Plan</button>
+        <button className="ghost back-link" onClick={() => setPage("hub")}>‹ Plan</button>
         {page === "budget" ? <BudgetForm session={session} refresh={refresh} /> : null}
         {page === "subscriptions" ? <BillsForm session={session} refresh={refresh} /> : null}
         {page === "cards" ? <CardsForm session={session} refresh={refresh} /> : null}
         {page === "emi" ? <EmiForm session={session} refresh={refresh} /> : null}
         {page === "income" ? <IncomeForm session={session} refresh={refresh} /> : null}
-        {page === "lent" ? <LentForm session={session} refresh={refresh} /> : null}
         {page === "days" ? <SpendByDay session={session} /> : null}
         {page === "methods" ? <SpendByMethod session={session} /> : null}
-        {page === "trips" ? <TripsForm session={session} refresh={refresh} /> : null}
         {page === "goals" ? <GoalsForm session={session} refresh={refresh} /> : null}
-        {page === "tax" ? <TaxForm /> : null}
-        {page === "deposit" ? <DepositForm /> : null}
         {page === "import" ? <ImportForm session={session} refresh={refresh} /> : null}
         {page === "settings" ? <SettingsForm session={session} refresh={refresh} onLock={onLock} onImport={() => setPage("import")} /> : null}
       </>
     );
   }
-  const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.repository.all(), month).incomePaise;
+  const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
   return (
     <>
       <p className="eyebrow">Budgets, bills, and backups</p>
@@ -595,75 +825,114 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
         <span>›</span>
       </button>
       <h2>Manage your money</h2>
-      <div className="card">
-        <PlanRow label="Monthly budget" value={session.state.budgets.find((item) => item.month.month === month.month)?.overallLimitPaise ?? undefined} onClick={() => setPage("budget")} />
-        <PlanRow label="Subscriptions" valueLabel={`${session.state.bills.length} planned`} onClick={() => setPage("subscriptions")} />
-        <PlanRow label="Credit cards" valueLabel={session.state.creditCards.length ? `${session.state.creditCards.length} cards` : "Add a card"} onClick={() => setPage("cards")} />
-        <PlanRow label="EMIs and loans" valueLabel={`${session.state.emis.length} active`} onClick={() => setPage("emi")} />
-        <PlanRow label="Income sources" valueLabel={income ? `${displayPaise(income)} a month` : "None yet"} onClick={() => setPage("income")} />
-        <PlanRow label="Lent and borrowed" valueLabel={session.state.lentBorrowed.filter((item) => !item.settled).length ? `${session.state.lentBorrowed.filter((item) => !item.settled).length} open` : "None yet"} onClick={() => setPage("lent")} />
-        <PlanRow label="Spending by day" onClick={() => setPage("days")} />
-        <PlanRow label="Spending by card" onClick={() => setPage("methods")} />
-        <PlanRow label="Trips" valueLabel={session.state.trips[0]?.name ?? "Plan one"} onClick={() => setPage("trips")} />
-        <PlanRow label="Tax estimator" onClick={() => setPage("tax")} />
-        <PlanRow label="FD and RD" onClick={() => setPage("deposit")} />
-        <PlanRow label="Import statement" valueLabel="CSV, Excel, PDF" onClick={() => setPage("import")} />
-        <PlanRow label="Settings" onClick={() => setPage("settings")} />
+      <div className="card plan-grid">
+        <PlanRow icon={<WalletIcon size={16} />} label="Monthly budget" value={session.state.budgets.find((item) => item.month.month === month.month)?.overallLimitPaise ?? undefined} onClick={() => setPage("budget")} />
+        <PlanRow icon={<RepeatIcon size={16} />} label="Subscriptions" valueLabel={`${session.state.bills.length} planned`} onClick={() => setPage("subscriptions")} />
+        <PlanRow icon={<CardIcon size={16} />} label="Credit cards" valueLabel={session.state.creditCards.length ? `${session.state.creditCards.length} cards` : "Add a card"} onClick={() => setPage("cards")} />
+        <PlanRow icon={<CalendarIcon size={16} />} label="EMIs and loans" valueLabel={`${session.state.emis.length} active`} onClick={() => setPage("emi")} />
+        <PlanRow icon={<ArrowDownLeftIcon size={16} />} label="Income sources" valueLabel={income ? `${displayPaise(income)} a month` : "None yet"} onClick={() => setPage("income")} />
+        <PlanRow icon={<ChartIcon size={16} />} label="Spending by day" onClick={() => setPage("days")} />
+        <PlanRow icon={<CardIcon size={16} />} label="Spending by card" onClick={() => setPage("methods")} />
+        <PlanRow icon={<UploadIcon size={16} />} label="Import statement" valueLabel="CSV, Excel, PDF" onClick={() => setPage("import")} />
+        <PlanRow icon={<SlidersIcon size={16} />} label="Settings" onClick={() => setPage("settings")} />
       </div>
     </>
   );
 }
 
-function PlanRow({ label, value, valueLabel, onClick }: { label: string; value?: number; valueLabel?: string; onClick: () => void }) {
+function PlanRow({ icon, label, value, valueLabel, onClick }: { icon?: React.ReactNode; label: string; value?: number; valueLabel?: string; onClick: () => void }) {
   return (
     <button className="listrow" onClick={onClick}>
-      <span>{label}</span>
-      <span className="caption">{valueLabel ?? (value != null ? displayPaise(value) : "›")}</span>
+      <span className="plan-row-left">
+        {icon ? <span className="plan-ico">{icon}</span> : null}
+        <span>{label}</span>
+      </span>
+      <span className="plan-row-right">
+        <span className="caption">{valueLabel ?? (value != null ? displayPaise(value) : "")}</span>
+        <ChevronRightIcon size={15} />
+      </span>
     </button>
   );
 }
 
 function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refresh: () => void; onClose: () => void }) {
+  const [mode, setMode] = useState<"quick" | "manual" | "import">("quick");
   const [text, setText] = useState("");
-  const [manual, setManual] = useState(false);
   const [message, setMessage] = useState("");
   const preview = text.trim() ? parseTypedPayment(text, nowIso(), new CategoryCatalog(session.state.categories)) : null;
   const categoryName = preview ? session.state.categories.find((item) => item.id === preview.categoryID)?.name ?? preview.categoryID : "";
+
+  const submitQuick = async () => {
+    if (!preview) { setMessage("Type a shop and an amount, for example uber 340 yesterday."); return; }
+    const outcome = session.addManual({
+      amountPaise: preview.amountPaise,
+      currencyCode: "INR",
+      merchant: preview.merchant,
+      categoryID: preview.categoryID,
+      transactionType: preview.transactionType,
+      paymentMethod: preview.paymentMethod,
+      transactionDate: preview.transactionDate,
+      notes: null,
+    });
+    if (outcome.kind === "rejected") { setMessage(outcome.reason); return; }
+    await session.persist();
+    refresh();
+    onClose();
+  };
+
   return (
     <div className="sheet" onClick={onClose}>
       <div className="panel" onClick={(event) => event.stopPropagation()}>
         <div className="handle" />
-        <div className="split"><button className="iconbtn" onClick={onClose}>×</button><strong>Add a payment</strong><span /></div>
-        {preview ? (
-          <div className="inset split">
-            <div><strong>{preview.merchant}</strong><p>{categoryName}</p></div>
-            <div><strong>{displayPaise(preview.amountPaise)}</strong><p>{preview.dateLabel}</p></div>
+        <div className="sheet-head">
+          <h2>Add a payment</h2>
+          <button className="iconbtn" onClick={onClose} aria-label="Close"><XIcon size={16} /></button>
+        </div>
+        <div className="segmented" role="tablist" aria-label="Entry mode">
+          <button type="button" role="tab" aria-selected={mode === "quick"} className={mode === "quick" ? "active" : ""} onClick={() => { setMode("quick"); setMessage(""); }}>
+            Quick type
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "manual"} className={mode === "manual" ? "active" : ""} onClick={() => { setMode("manual"); setMessage(""); }}>
+            Manual
+          </button>
+          <button type="button" role="tab" aria-selected={mode === "import"} className={mode === "import" ? "active" : ""} onClick={() => { setMode("import"); setMessage(""); }}>
+            Import
+          </button>
+        </div>
+
+        {mode === "quick" ? (
+          <div>
+            {preview ? (
+              <div className="inset split" style={{ marginBottom: 10 }}>
+                <div><strong>{preview.merchant}</strong><p>{categoryName}</p></div>
+                <div style={{ textAlign: "right" }}><strong>{displayPaise(preview.amountPaise)}</strong><p>{preview.dateLabel}</p></div>
+              </div>
+            ) : null}
+            <div className="composer">
+              <input
+                autoFocus
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => { if (event.key === "Enter") void submitQuick(); }}
+                placeholder="Dinner at Toit 1450 yesterday"
+              />
+              <button className="send" onClick={() => void submitQuick()} aria-label="Save payment">↑</button>
+            </div>
+            <p className="caption" style={{ marginTop: 10 }}>
+              Type a merchant, amount, and optional date — e.g. <em>Uber 340 yesterday</em> or <em>Salary 85000</em>.
+            </p>
           </div>
         ) : null}
-        <div className="composer">
-          <input value={text} onChange={(event) => setText(event.target.value)} placeholder='Dinner at Toit 1450 yesterday' />
-          <button className="send" onClick={async () => {
-            if (!preview) { setMessage("Type a shop and an amount, for example uber 340 yesterday."); return; }
-            const outcome = session.addManual({
-              amountPaise: preview.amountPaise,
-              currencyCode: "INR",
-              merchant: preview.merchant,
-              categoryID: preview.categoryID,
-              transactionType: preview.transactionType,
-              paymentMethod: preview.paymentMethod,
-              transactionDate: preview.transactionDate,
-              notes: null,
-            });
-            if (outcome.kind === "rejected") { setMessage(outcome.reason); return; }
-            await session.persist();
-            refresh();
-            onClose();
-          }}>↑</button>
-        </div>
-        <button className="ghost" onClick={() => setManual((value) => !value)}>{manual ? "Hide details" : "Enter details instead"}</button>
-        {manual ? <ManualFields session={session} refresh={refresh} onSaved={onClose} /> : null}
-        <p className="caption">Or import a CSV, Excel, or PDF statement. The file is read here and is not uploaded.</p>
-        <StatementPicker session={session} refresh={refresh} onImported={onClose} />
+
+        {mode === "manual" ? <ManualFields session={session} refresh={refresh} onSaved={onClose} /> : null}
+
+        {mode === "import" ? (
+          <div>
+            <p className="caption">Import a CSV, Excel, or PDF statement. The file is read locally in your browser.</p>
+            <StatementPicker session={session} refresh={refresh} onImported={onClose} />
+          </div>
+        ) : null}
+
         {message ? <p className="warn">{message}</p> : null}
       </div>
     </div>
@@ -675,29 +944,100 @@ function ManualFields({ session, refresh, onSaved }: { session: LedgerSession; r
   const [method, setMethod] = useState<PaymentMethod>("UPI");
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
-  const [date, setDate] = useState(formatIndiaDate(nowIso()));
+  const todayParts = indiaParts(nowIso());
+  const defaultDate = `${todayParts.year}-${String(todayParts.month).padStart(2, "0")}-${String(todayParts.day).padStart(2, "0")}`;
+  const [date, setDate] = useState(defaultDate);
   const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
+  const [error, setError] = useState("");
+  const categories = session.state.categories.filter((item) => item.group === "consumption" || item.isCustom);
+
+  const save = async () => {
+    const paise = parsePaise(amount);
+    if (paise == null || paise <= 0) { setError("Enter a valid amount greater than 0."); return; }
+    const [yyyy, mm, dd] = date.split("-");
+    const parsed = yyyy && mm && dd ? parseBankDate(`${dd}-${mm}-${yyyy}`) : parseBankDate(date);
+    if (!parsed) { setError("Pick a valid date."); return; }
+    setError("");
+    session.addManual({
+      amountPaise: paise,
+      currencyCode: "INR",
+      merchant: merchant.trim() || "Payment",
+      categoryID,
+      transactionType: type,
+      paymentMethod: method,
+      transactionDate: parsed,
+      notes: null,
+    });
+    await session.persist();
+    refresh();
+    onSaved();
+  };
+
   return (
-    <div>
-      <div className="wrap">{(["Expense", "Income", "Transfer", "Investment", "Refund"] as TransactionType[]).map((item) => <button key={item} className={`pill ${type === item ? "active" : ""}`} onClick={() => setType(item)}>{item}</button>)}</div>
-      <div className="wrap">{METHODS.map((item) => <button key={item} className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item}</button>)}</div>
-      <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
-      <input value={merchant} onChange={(event) => {
-        setMerchant(event.target.value);
-        const classified = classifyMerchant(event.target.value, new CategoryCatalog(session.state.categories), () => null);
-        if (classified.isCertain) setCategoryID(classified.categoryID);
-      }} placeholder="Shop" />
-      <input value={date} onChange={(event) => setDate(event.target.value)} placeholder="DD-MM-YYYY" />
-      <div className="wrap">{session.state.categories.filter((item) => item.group === "consumption" || item.isCustom).map((category) => <button key={category.id} className={`pill ${categoryID === category.id ? "active" : ""}`} onClick={() => setCategoryID(category.id)}>{category.name}</button>)}</div>
-      <button className="primary" onClick={async () => {
-        const paise = parsePaise(amount);
-        const parsed = parseBankDate(date);
-        if (paise == null || !parsed) return;
-        session.addManual({ amountPaise: paise, currencyCode: "INR", merchant: merchant.trim() || "Payment", categoryID, transactionType: type, paymentMethod: method, transactionDate: parsed, notes: null });
-        await session.persist();
-        refresh();
-        onSaved();
-      }}>Save payment</button>
+    <div className="manual-form">
+      <div className="settings-field">
+        <label>Type</label>
+        <div className="wrap">
+          {(["Expense", "Income", "Transfer", "Investment", "Refund"] as TransactionType[]).map((item) => (
+            <button key={item} type="button" className={`pill ${type === item ? "active" : ""}`} onClick={() => setType(item)}>{item}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="settings-grid-2">
+        <div className="settings-field">
+          <label htmlFor="manual-amount">Amount (₹)</label>
+          <input
+            id="manual-amount"
+            inputMode="decimal"
+            autoFocus
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            placeholder="0.00"
+          />
+        </div>
+        <div className="settings-field">
+          <label htmlFor="manual-date">Date</label>
+          <input
+            id="manual-date"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <label htmlFor="manual-merchant">Shop or description</label>
+        <input
+          id="manual-merchant"
+          value={merchant}
+          onChange={(event) => {
+            setMerchant(event.target.value);
+            const classified = classifyMerchant(event.target.value, new CategoryCatalog(session.state.categories), () => null);
+            if (classified.isCertain) setCategoryID(classified.categoryID);
+          }}
+          placeholder="e.g. Swiggy, Uber, Electricity bill"
+        />
+      </div>
+
+      <div className="settings-grid-2">
+        <div className="settings-field">
+          <label htmlFor="manual-method">Payment method</label>
+          <select id="manual-method" value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)}>
+            {METHODS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </div>
+        <div className="settings-field">
+          <label htmlFor="manual-category">Category</label>
+          <select id="manual-category" value={categoryID} onChange={(event) => setCategoryID(event.target.value)}>
+            {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {error ? <p className="warn" style={{ margin: 0 }}>{error}</p> : null}
+      <button className="primary" onClick={() => void save()}>Save payment</button>
     </div>
   );
 }
@@ -712,9 +1052,15 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
       <div className="panel" onClick={(event) => event.stopPropagation()}>
         <div className="handle" />
         <h2>Edit payment</h2>
-        <input value={amount} onChange={(event) => setAmount(event.target.value)} />
-        <input value={merchant} onChange={(event) => setMerchant(event.target.value)} />
-        <input value={date} onChange={(event) => setDate(event.target.value)} />
+        <Field label="Amount (₹)">
+          <input value={amount} onChange={(event) => setAmount(event.target.value)} />
+        </Field>
+        <Field label="Shop or description">
+          <input value={merchant} onChange={(event) => setMerchant(event.target.value)} />
+        </Field>
+        <Field label="Date (DD-MM-YYYY)">
+          <input value={date} onChange={(event) => setDate(event.target.value)} />
+        </Field>
         <div className="wrap">{session.state.categories.map((category) => <button key={category.id} className={`pill ${categoryID === category.id ? "active" : ""}`} onClick={() => setCategoryID(category.id)}>{category.name}</button>)}</div>
         <button className="primary" onClick={async () => {
           const paise = parsePaise(amount);
@@ -741,13 +1087,15 @@ function BudgetForm({ session, refresh }: { session: LedgerSession; refresh: () 
   const month = yearMonthContaining(nowIso());
   const stored = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
   const [overall, setOverall] = useState(stored?.overallLimitPaise != null ? String(Math.trunc(stored.overallLimitPaise / 100)) : "");
-  const progress = stored ? budgetProgress(session.repository.all(), stored) : [];
-  const figures = summarizeMonth(session.repository.all(), month);
+  const progress = stored ? budgetProgress(session.visibleTransactions(), stored) : [];
+  const figures = summarizeMonth(session.visibleTransactions(), month);
   return (
     <div className="card">
       <h2>Monthly budget</h2>
       <p>{displayPaise(figures.consumptionExpensePaise)} spent{stored?.overallLimitPaise ? ` of ${displayPaise(stored.overallLimitPaise)}` : ""}</p>
-      <input value={overall} onChange={(event) => setOverall(event.target.value)} placeholder="Overall limit, rupees" />
+      <Field label="Overall monthly limit (₹)">
+        <input value={overall} onChange={(event) => setOverall(event.target.value)} placeholder="e.g. 60000" />
+      </Field>
       <button className="primary" onClick={async () => {
         const paise = overall.trim() ? parsePaise(overall) : null;
         session.state.budgets = session.state.budgets.filter((item) => !(item.month.year === month.year && item.month.month === month.month));
@@ -767,9 +1115,15 @@ function BillsForm({ session, refresh }: { session: LedgerSession; refresh: () =
   return (
     <div className="card">
       <h2>Subscriptions and bills</h2>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Spotify" />
-      <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
-      <input value={day} onChange={(event) => setDay(event.target.value)} placeholder="Due day" />
+      <Field label="Subscription or bill name">
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Spotify" />
+      </Field>
+      <Field label="Amount (₹)">
+        <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
+      </Field>
+      <Field label="Due day of month (1–31)">
+        <input value={day} onChange={(event) => setDay(event.target.value)} placeholder="Due day" />
+      </Field>
       <button className="primary" onClick={async () => {
         const paise = parsePaise(amount);
         const dueDay = Number(day);
@@ -794,9 +1148,15 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
     <div className="card">
       <h2>Credit cards</h2>
       <p>Only the last 4 digits are stored.</p>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Card name" />
-      <input value={last4} onChange={(event) => setLast4(event.target.value)} placeholder="Last 4" />
-      <input value={limit} onChange={(event) => setLimit(event.target.value)} placeholder="Limit" />
+      <Field label="Card name">
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Card name" />
+      </Field>
+      <Field label="Last 4 digits">
+        <input value={last4} onChange={(event) => setLast4(event.target.value)} placeholder="1234" />
+      </Field>
+      <Field label="Credit limit (₹)">
+        <input value={limit} onChange={(event) => setLimit(event.target.value)} placeholder="Limit" />
+      </Field>
       <button className="primary" onClick={async () => {
         const limitPaise = parsePaise(limit);
         if (!/^[0-9]{4}$/.test(last4) || limitPaise == null) return;
@@ -805,7 +1165,7 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
         refresh();
       }}>Add card</button>
       {session.state.creditCards.map((card) => {
-        const spent = session.repository.all()
+        const spent = session.visibleTransactions()
           .filter((txn) => affectsTotals(txn) && txn.paymentMethod === "Credit Card" && txn.cardLast4 === card.last4 && yearMonthContains(month, txn.transactionDate) && txn.flags.countsAsConsumptionExpense)
           .reduce((sum, txn) => sum + txn.amountPaise, 0);
         return <p key={card.id}>{card.name} · XX{card.last4} · {displayPaise(spent)} of {displayPaise(card.limitPaise)}</p>;
@@ -823,11 +1183,21 @@ function EmiForm({ session, refresh }: { session: LedgerSession; refresh: () => 
   return (
     <div className="card">
       <h2>EMIs and loans</h2>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Loan name" />
-      <input value={monthly} onChange={(event) => setMonthly(event.target.value)} placeholder="Monthly EMI" />
-      <input value={due} onChange={(event) => setDue(event.target.value)} placeholder="Due day" />
-      <input value={remaining} onChange={(event) => setRemaining(event.target.value)} placeholder="Remaining principal" />
-      <input value={months} onChange={(event) => setMonths(event.target.value)} placeholder="Months left" />
+      <Field label="Loan name">
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Loan name" />
+      </Field>
+      <Field label="Monthly EMI (₹)">
+        <input value={monthly} onChange={(event) => setMonthly(event.target.value)} placeholder="Monthly EMI" />
+      </Field>
+      <Field label="Due day of month (1–31)">
+        <input value={due} onChange={(event) => setDue(event.target.value)} placeholder="Due day" />
+      </Field>
+      <Field label="Remaining principal (₹)">
+        <input value={remaining} onChange={(event) => setRemaining(event.target.value)} placeholder="Remaining principal" />
+      </Field>
+      <Field label="Months left">
+        <input value={months} onChange={(event) => setMonths(event.target.value)} placeholder="Months left" />
+      </Field>
       <button className="primary" onClick={async () => {
         const monthlyPaise = parsePaise(monthly);
         const remainingPaise = parsePaise(remaining) ?? 0;
@@ -847,8 +1217,12 @@ function IncomeForm({ session, refresh }: { session: LedgerSession; refresh: () 
   return (
     <div className="card">
       <h2>Income sources</h2>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Salary" />
-      <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Monthly amount" />
+      <Field label="Income source">
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Salary" />
+      </Field>
+      <Field label="Monthly amount (₹)">
+        <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Monthly amount" />
+      </Field>
       <button className="primary" onClick={async () => {
         const paise = parsePaise(amount);
         if (!name.trim() || paise == null) return;
@@ -872,8 +1246,12 @@ function LentForm({ session, refresh }: { session: LedgerSession; refresh: () =>
         <button className={`pill ${direction === "lent" ? "active" : ""}`} onClick={() => setDirection("lent")}>Lent</button>
         <button className={`pill ${direction === "borrowed" ? "active" : ""}`} onClick={() => setDirection("borrowed")}>Borrowed</button>
       </div>
-      <input value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
-      <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
+      <Field label="Person">
+        <input value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
+      </Field>
+      <Field label="Amount (₹)">
+        <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
+      </Field>
       <button className="primary" onClick={async () => {
         const paise = parsePaise(amount);
         if (!person.trim() || paise == null) return;
@@ -893,7 +1271,7 @@ function LentForm({ session, refresh }: { session: LedgerSession; refresh: () =>
 
 function SpendByDay({ session }: { session: LedgerSession }) {
   const month = yearMonthContaining(nowIso());
-  const pace = monthPace(session.repository.all(), month, nowIso(), null);
+  const pace = monthPace(session.visibleTransactions(), month, nowIso(), null);
   return (
     <div className="card">
       <h2>Spending by day</h2>
@@ -909,7 +1287,7 @@ function SpendByDay({ session }: { session: LedgerSession }) {
 
 function SpendByMethod({ session }: { session: LedgerSession }) {
   const month = yearMonthContaining(nowIso());
-  const methods = methodSpend(session.repository.all(), (iso) => yearMonthContains(month, iso));
+  const methods = methodSpend(session.visibleTransactions(), (iso) => yearMonthContains(month, iso));
   return (
     <div className="card">
       <h2>Spending by method</h2>
@@ -924,8 +1302,12 @@ function TripsForm({ session, refresh }: { session: LedgerSession; refresh: () =
   return (
     <div className="card">
       <h2>Trips</h2>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa trip" />
-      <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="Trip budget" />
+      <Field label="Trip name">
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa trip" />
+      </Field>
+      <Field label="Trip budget (₹)">
+        <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="Trip budget" />
+      </Field>
       <button className="primary" onClick={async () => {
         const paise = parsePaise(budget);
         if (!name.trim() || paise == null) return;
@@ -945,8 +1327,12 @@ function GoalsForm({ session, refresh }: { session: LedgerSession; refresh: () =
   return (
     <div className="card">
       <h2>Saving for</h2>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goal" />
-      <input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Target" />
+      <Field label="Goal name">
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goal" />
+      </Field>
+      <Field label="Target amount (₹)">
+        <input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Target" />
+      </Field>
       <button className="primary" onClick={async () => {
         const targetPaise = parsePaise(target);
         if (targetPaise == null) return;
@@ -958,7 +1344,9 @@ function GoalsForm({ session, refresh }: { session: LedgerSession; refresh: () =
         <div key={goal.id}>
           <p>{goal.name}: {displayPaise(goal.currentSavedPaise)} / {displayPaise(goal.targetPaise)}</p>
           <div className="bar"><span style={{ width: `${Math.min(100, Math.trunc((goal.currentSavedPaise * 100) / Math.max(1, goal.targetPaise)))}%` }} /></div>
-          <input value={saved} onChange={(event) => setSaved(event.target.value)} placeholder="Add saved amount" />
+          <Field label="Add saved amount (₹)">
+            <input value={saved} onChange={(event) => setSaved(event.target.value)} placeholder="Add saved amount" />
+          </Field>
           <button className="ghost" onClick={async () => {
             const paise = parsePaise(saved);
             if (paise == null) return;
@@ -1050,8 +1438,12 @@ function TaxForm() {
     <div className="card">
       <h2>Tax estimator, FY 2026-27</h2>
       <p>Estimate only. Not tax advice.</p>
-      <input value={salary} onChange={(event) => setSalary(event.target.value)} placeholder="Annual salary" />
-      <input value={d80c} onChange={(event) => setD80c(event.target.value)} placeholder="80C, old regime" />
+      <Field label="Annual salary (₹)">
+        <input value={salary} onChange={(event) => setSalary(event.target.value)} placeholder="Annual salary" />
+      </Field>
+      <Field label="Section 80C deduction (₹, old regime)">
+        <input value={d80c} onChange={(event) => setD80c(event.target.value)} placeholder="80C, old regime" />
+      </Field>
       <p>New regime: {displayPaise(result.newRegime.totalPaise)}</p>
       <p>Old regime: {displayPaise(result.oldRegime.totalPaise)}</p>
     </div>
@@ -1069,10 +1461,18 @@ function DepositForm() {
   return (
     <div className="card">
       <h2>FD and RD calculator</h2>
-      <input value={principal} onChange={(event) => setPrincipal(event.target.value)} placeholder="FD principal" />
-      <input value={monthly} onChange={(event) => setMonthly(event.target.value)} placeholder="RD monthly" />
-      <input value={rate} onChange={(event) => setRate(event.target.value)} placeholder="Annual rate %" />
-      <input value={months} onChange={(event) => setMonths(event.target.value)} placeholder="Months" />
+      <Field label="FD principal (₹)">
+        <input value={principal} onChange={(event) => setPrincipal(event.target.value)} placeholder="FD principal" />
+      </Field>
+      <Field label="RD monthly deposit (₹)">
+        <input value={monthly} onChange={(event) => setMonthly(event.target.value)} placeholder="RD monthly" />
+      </Field>
+      <Field label="Annual interest rate (%)">
+        <input value={rate} onChange={(event) => setRate(event.target.value)} placeholder="Annual rate %" />
+      </Field>
+      <Field label="Duration (months)">
+        <input value={months} onChange={(event) => setMonths(event.target.value)} placeholder="Months" />
+      </Field>
       <p>FD maturity estimate {displayPaise(fd)}</p>
       <p>RD maturity estimate {displayPaise(rd)}</p>
     </div>
@@ -1095,7 +1495,7 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
         <label className="settings-toggle">
           <div>
             <strong>Show sample data</strong>
-            <span>Include built-in demo transactions alongside your own entries.</span>
+            <span>Show only built-in demo transactions (your real entries stay safely hidden until turned off).</span>
           </div>
           <input
             type="checkbox"
@@ -1139,7 +1539,7 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           <button className="primary" onClick={onImport}>Import CSV, Excel, or PDF</button>
           <button
             className="btn-secondary"
-            onClick={() => downloadText(`MyMoneyTracker-${yearMonthLabel(month)}.csv`, exportTransactionsCSV(session.repository.all().filter((txn) => yearMonthContains(month, txn.transactionDate))), "text/csv")}
+            onClick={() => downloadText(`MyMoneyTracker-${yearMonthLabel(month)}.csv`, exportTransactionsCSV(session.visibleTransactions().filter((txn) => yearMonthContains(month, txn.transactionDate))), "text/csv")}
           >
             Export {yearMonthLabel(month)} CSV
           </button>
@@ -1394,20 +1794,144 @@ function MfaSettingsCard() {
 }
 
 function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () => void }) {
-  const wrap = weeklyWrap(session.repository.all(), nowIso());
+  const wrap = weeklyWrap(session.visibleTransactions(), nowIso());
   const [step, setStep] = useState(0);
-  const slides = [
-    `This week you spent ${displayPaise(wrap.spentPaise)}.`,
-    wrap.topCategoryName ? `${wrap.topCategoryName} led the week at ${displayPaise(wrap.topCategoryPaise)}.` : "No category led the week yet.",
-    `Last week you spent ${displayPaise(wrap.previousSpentPaise)}.`,
-    `${displayPaise(wrap.incomePaise)} came in over the last 7 days.`,
+  const deltaPaise = wrap.spentPaise - wrap.previousSpentPaise;
+  const deltaPct = wrap.previousSpentPaise > 0 ? Math.round((Math.abs(deltaPaise) / wrap.previousSpentPaise) * 100) : null;
+  const sharePct = wrap.spentPaise > 0 && wrap.topCategoryPaise > 0 ? Math.round((wrap.topCategoryPaise / wrap.spentPaise) * 100) : 0;
+  const dailyAvg = Math.round(wrap.spentPaise / 7);
+  const netPaise = wrap.incomePaise - wrap.spentPaise;
+  const maxBar = Math.max(wrap.spentPaise, wrap.previousSpentPaise, 1);
+
+  const slides: Array<{
+    theme: string;
+    tag: string;
+    icon: React.ReactNode;
+    headline: string;
+    metric: string;
+    detail: string;
+    extra?: React.ReactNode;
+  }> = [
+    {
+      theme: "story-navy",
+      tag: "7-day pulse",
+      icon: <SparklesIcon size={22} />,
+      headline: "This week you spent",
+      metric: displayPaise(wrap.spentPaise),
+      detail: `Averaging ${displayPaise(dailyAvg)} per day over the last 7 days.`,
+    },
+    {
+      theme: "story-clay",
+      tag: "Top category",
+      icon: <CategoryIcon category={wrap.topCategoryName ?? "other"} size={22} />,
+      headline: wrap.topCategoryName ? `${wrap.topCategoryName} led your week` : "No top category yet",
+      metric: wrap.topCategoryName ? displayPaise(wrap.topCategoryPaise) : "₹0",
+      detail: wrap.topCategoryName
+        ? `Accounted for ${sharePct}% of everything you spent this week.`
+        : "Add a few payments to see where most of your week goes.",
+    },
+    {
+      theme: deltaPaise <= 0 ? "story-sage" : "story-amber",
+      tag: "Week vs week",
+      icon: <TrendingUpIcon size={22} />,
+      headline:
+        deltaPaise === 0
+          ? "Right on pace with last week"
+          : deltaPaise < 0
+            ? `Down ${deltaPct != null ? `${deltaPct}%` : displayPaise(Math.abs(deltaPaise))} from last week`
+            : `Up ${deltaPct != null ? `${deltaPct}%` : displayPaise(deltaPaise)} from last week`,
+      metric: displayPaise(wrap.spentPaise),
+      detail: `Last week was ${displayPaise(wrap.previousSpentPaise)}.`,
+      extra: (
+        <div className="story-bars">
+          <div className="story-bar-row">
+            <span>This week</span>
+            <div className="story-bar-track"><i style={{ width: `${Math.max(8, Math.round((wrap.spentPaise / maxBar) * 100))}%` }} /></div>
+            <strong>{compact(wrap.spentPaise)}</strong>
+          </div>
+          <div className="story-bar-row muted">
+            <span>Last week</span>
+            <div className="story-bar-track"><i style={{ width: `${Math.max(8, Math.round((wrap.previousSpentPaise / maxBar) * 100))}%` }} /></div>
+            <strong>{compact(wrap.previousSpentPaise)}</strong>
+          </div>
+        </div>
+      ),
+    },
+    {
+      theme: "story-peri",
+      tag: "Money in",
+      icon: <ArrowDownLeftIcon size={22} />,
+      headline: "Came in over the last 7 days",
+      metric: displayPaise(wrap.incomePaise),
+      detail:
+        netPaise >= 0
+          ? `Net positive by ${displayPaise(netPaise)} this week.`
+          : `Net outflow of ${displayPaise(Math.abs(netPaise))} after spending.`,
+    },
   ];
+
+  const current = slides[Math.min(step, slides.length - 1)];
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight") setStep((v) => Math.min(slides.length - 1, v + 1));
+      if (event.key === "ArrowLeft") setStep((v) => Math.max(0, v - 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [slides.length]);
+
   return (
     <div className="sheet" onClick={onClose}>
-      <div className="panel story" onClick={(event) => { event.stopPropagation(); setStep((value) => value + 1); }}>
-        <p className="kicker">Weekly wrap</p>
-        <h1>{slides[Math.min(step, slides.length - 1)]}</h1>
-        {step >= slides.length - 1 ? <button className="primary" onClick={onClose}>Done</button> : <p>Tap for the next card</p>}
+      <div className={`panel story-card ${current.theme}`} onClick={(event) => event.stopPropagation()}>
+        <div className="story-progress" role="tablist" aria-label="Weekly wrap slides">
+          {slides.map((item, index) => (
+            <button
+              key={item.tag}
+              type="button"
+              aria-label={`Slide ${index + 1}: ${item.tag}`}
+              className={`story-seg ${index < step ? "done" : index === step ? "active" : ""}`}
+              onClick={() => setStep(index)}
+            />
+          ))}
+        </div>
+
+        <div className="story-top">
+          <span className="story-tag">{current.icon} {current.tag}</span>
+          <button className="story-close" onClick={onClose} aria-label="Close"><XIcon size={16} /></button>
+        </div>
+
+        <div key={step} className="story-body">
+          <p className="story-eyebrow">Weekly Wrap · {step + 1} / {slides.length}</p>
+          <h2 className="story-headline">{current.headline}</h2>
+          <div className="story-metric">{current.metric}</div>
+          <p className="story-detail">{current.detail}</p>
+          {current.extra ?? null}
+        </div>
+
+        <div className="story-actions">
+          <button
+            type="button"
+            className="story-nav-btn"
+            disabled={step === 0}
+            onClick={() => setStep((v) => Math.max(0, v - 1))}
+          >
+            ‹ Back
+          </button>
+          {step < slides.length - 1 ? (
+            <button
+              type="button"
+              className="story-nav-btn primary-story"
+              onClick={() => setStep((v) => Math.min(slides.length - 1, v + 1))}
+            >
+              Next ›
+            </button>
+          ) : (
+            <button type="button" className="story-nav-btn primary-story" onClick={onClose}>
+              Done
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1423,12 +1947,18 @@ function DayGroup({ title, rows, session, onOpen }: { title: string; rows: Trans
         const name = session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID;
         return (
           <button key={txn.id} className="txn" style={{ width: "100%", background: "transparent", borderLeft: 0, borderRight: 0, borderTop: 0, color: "inherit" }} onClick={() => onOpen?.(txn.id)}>
-            <div className="dot" style={{ background: colorForCategory(txn.categoryID) }} />
+            <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID) }}>
+              <CategoryIcon category={`${name} ${txn.categoryID}`} size={16} />
+            </span>
             <div className="grow" style={{ textAlign: "left" }}>
               <strong>{txn.merchant}</strong>
-              <div className="caption">{name}</div>
+              <div className="txn-meta">
+                <span className="caption">{name}</span>
+                {txn.paymentMethod ? <span className="method-tag">{txn.paymentMethod}</span> : null}
+              </div>
             </div>
             <div className="amount">{displayPaise(txn.amountPaise)}</div>
+            {onOpen ? <span className="txn-edit"><EditIcon size={14} /></span> : null}
           </button>
         );
       })}
