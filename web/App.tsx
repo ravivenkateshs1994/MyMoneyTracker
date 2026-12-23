@@ -1243,6 +1243,105 @@ function SplitScreen({ session, refresh }: { session: LedgerSession; refresh: ()
   );
 }
 
+interface ConfirmConfig {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  requireMfa?: boolean;
+  onConfirm: () => void | Promise<void>;
+}
+
+function ConfirmDialog({ config, onClose }: { config: ConfirmConfig | null; onClose: () => void }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setCode("");
+    setError("");
+    setBusy(false);
+  }, [config]);
+
+  useEffect(() => {
+    if (!config) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !busy) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [config, busy, onClose]);
+
+  if (!config) return null;
+  const needsMfa = Boolean(config.requireMfa);
+  const canConfirm = !busy && (!needsMfa || code.length === 6);
+
+  return (
+    <div className="sheet confirm-sheet" onClick={() => { if (!busy) onClose(); }}>
+      <div className="panel confirm-panel" role="dialog" aria-modal="true" aria-labelledby="confirm-title" onClick={(event) => event.stopPropagation()}>
+        <div className="sheet-head">
+          <h2 id="confirm-title">{config.title}</h2>
+          <button className="iconbtn" type="button" onClick={() => { if (!busy) onClose(); }} aria-label="Close">
+            <XIcon size={16} />
+          </button>
+        </div>
+        <p className="confirm-message">{config.message}</p>
+        {needsMfa ? (
+          <input
+            className="confirm-input"
+            autoFocus
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="Enter 6-digit MFA code"
+            value={code}
+            onChange={(event) => {
+              setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+              if (error) setError("");
+            }}
+          />
+        ) : null}
+        {error ? <p className="warn" style={{ margin: "10px 0 0" }}>{error}</p> : null}
+        <div className="confirm-actions">
+          <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={config.danger ? "primary danger" : "primary"}
+            disabled={!canConfirm}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                if (needsMfa) {
+                  const res = await fetch("/api/mfa/confirm", {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ code }),
+                  });
+                  const body = (await res.json().catch(() => ({}))) as { error?: string };
+                  if (!res.ok) {
+                    setError(body.error ?? "Invalid 6-digit authenticator code.");
+                    return;
+                  }
+                }
+                await config.onConfirm();
+                onClose();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Verifying…" : (config.confirmLabel ?? "Confirm")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function PlanScreen({ session, refresh, page, setPage, onLock }: { session: LedgerSession; refresh: () => void; page: PlanPage; setPage: (page: PlanPage) => void; onLock: () => Promise<void> }) {
   const month = yearMonthContaining(nowIso());
   if (page !== "hub") {
@@ -1258,41 +1357,101 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
     );
   }
   const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
-  return (
-    <>
-      <p className="eyebrow">Budgets, income, and backups</p>
-      <h1>Manage</h1>
-      <h2>Saving for</h2>
-      <button className="card listrow" onClick={() => setPage("goals")}>
-        <div>
-          <strong>{session.state.goals[0]?.name ?? "Start saving for something"}</strong>
-          <p>{session.state.goals[0] ? `${displayPaise(session.state.goals[0].currentSavedPaise)} of ${displayPaise(session.state.goals[0].targetPaise)}` : "A trip, a phone, a cushion for a bad month."}</p>
-        </div>
-        <span>›</span>
-      </button>
-      <h2>Manage your money</h2>
-      <div className="card plan-grid">
-        <PlanRow icon={<WalletIcon size={16} />} label="Monthly budget" value={session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month)?.overallLimitPaise ?? undefined} onClick={() => setPage("budget")} />
-        <PlanRow icon={<ArrowDownLeftIcon size={16} />} label="Income sources" valueLabel={income ? `${displayPaise(income)} a month` : "None yet"} onClick={() => setPage("income")} />
-        <PlanRow icon={<UploadIcon size={16} />} label="Import bank statement" valueLabel="CSV, Excel, PDF" onClick={() => setPage("import")} />
-        <PlanRow icon={<SlidersIcon size={16} />} label="Settings" onClick={() => setPage("settings")} />
-      </div>
-    </>
-  );
-}
+  const budgetLimit = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month)?.overallLimitPaise ?? null;
+  const topGoal = session.state.goals[0] ?? null;
+  const goalPct = topGoal && topGoal.targetPaise > 0 ? Math.min(100, Math.round((topGoal.currentSavedPaise / topGoal.targetPaise) * 100)) : 0;
 
-function PlanRow({ icon, label, value, valueLabel, onClick }: { icon?: React.ReactNode; label: string; value?: number; valueLabel?: string; onClick: () => void }) {
   return (
-    <button className="listrow" onClick={onClick}>
-      <span className="plan-row-left">
-        {icon ? <span className="plan-ico">{icon}</span> : null}
-        <span>{label}</span>
-      </span>
-      <span className="plan-row-right">
-        <span className="caption">{valueLabel ?? (value != null ? displayPaise(value) : "")}</span>
-        <ChevronRightIcon size={15} />
-      </span>
-    </button>
+    <div className="manage-hub">
+      <div>
+        <p className="eyebrow">Budgets, income, and backups</p>
+        <h1>Manage</h1>
+      </div>
+
+      <button className="card manage-goal-card" onClick={() => setPage("goals")}>
+        <div className="manage-goal-top">
+          <div>
+            <p className="eyebrow" style={{ marginBottom: 4 }}>Saving for</p>
+            <strong>{topGoal?.name ?? "Start saving for something"}</strong>
+            <p>
+              {topGoal
+                ? `${displayPaise(topGoal.currentSavedPaise)} of ${displayPaise(topGoal.targetPaise)} (${goalPct}%)`
+                : "A trip, a phone, or a cushion for a bad month."}
+            </p>
+          </div>
+          <span className="manage-goal-cta">
+            {topGoal ? "View goals" : "Add goal"} <ChevronRightIcon size={15} />
+          </span>
+        </div>
+        {topGoal && topGoal.targetPaise > 0 ? (
+          <div className="manage-goal-bar">
+            <span style={{ width: `${goalPct}%` }} />
+          </div>
+        ) : null}
+      </button>
+
+      <div className="manage-tiles">
+        <button className="card manage-tile" onClick={() => setPage("budget")}>
+          <div className="manage-tile-head">
+            <span className="manage-tile-ico"><WalletIcon size={18} /></span>
+            <ChevronRightIcon size={16} />
+          </div>
+          <div className="manage-tile-body">
+            <strong>Monthly budget</strong>
+            <p>Set an overall monthly spend cap and category limits.</p>
+          </div>
+          <div className="manage-tile-foot">
+            <span className={budgetLimit != null ? "" : "muted"}>
+              {budgetLimit != null ? `${displayPaise(budgetLimit)} limit` : "Not set"}
+            </span>
+          </div>
+        </button>
+
+        <button className="card manage-tile" onClick={() => setPage("income")}>
+          <div className="manage-tile-head">
+            <span className="manage-tile-ico"><ArrowDownLeftIcon size={18} /></span>
+            <ChevronRightIcon size={16} />
+          </div>
+          <div className="manage-tile-body">
+            <strong>Income sources</strong>
+            <p>Track salary and recurring monthly inflows.</p>
+          </div>
+          <div className="manage-tile-foot">
+            <span className={income ? "" : "muted"}>
+              {income ? `${displayPaise(income)} / month` : "None yet"}
+            </span>
+          </div>
+        </button>
+
+        <button className="card manage-tile" onClick={() => setPage("import")}>
+          <div className="manage-tile-head">
+            <span className="manage-tile-ico"><UploadIcon size={18} /></span>
+            <ChevronRightIcon size={16} />
+          </div>
+          <div className="manage-tile-body">
+            <strong>Import bank statement</strong>
+            <p>Upload savings statements to auto-categorize payments.</p>
+          </div>
+          <div className="manage-tile-foot">
+            <span className="muted">CSV · Excel · PDF</span>
+          </div>
+        </button>
+
+        <button className="card manage-tile" onClick={() => setPage("settings")}>
+          <div className="manage-tile-head">
+            <span className="manage-tile-ico"><SlidersIcon size={18} /></span>
+            <ChevronRightIcon size={16} />
+          </div>
+          <div className="manage-tile-body">
+            <strong>Settings</strong>
+            <p>Starting balance, custom categories, encrypted backups &amp; security.</p>
+          </div>
+          <div className="manage-tile-foot">
+            <span className="muted">Configure</span>
+          </div>
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1515,6 +1674,7 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
   const [categoryID, setCategoryID] = useState(transaction.categoryID);
   const [method, setMethod] = useState<PaymentMethod>(transaction.paymentMethod);
   const [cardLast4, setCardLast4] = useState<string | null>(transaction.cardLast4);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   return (
     <div className="sheet" onClick={onClose}>
       <div className="panel" onClick={(event) => event.stopPropagation()}>
@@ -1555,14 +1715,27 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
           refresh();
           onClose();
         }}>Save changes</button>
-        <button className="primary danger" onClick={async () => {
-          if (!window.confirm("Delete this payment?")) return;
-          session.deleteTransaction(transaction.id);
-          await session.persist();
-          refresh();
-          onClose();
-        }}>Delete</button>
+        <button className="primary danger" onClick={() => setConfirmDelete(true)}>Delete</button>
       </div>
+      <ConfirmDialog
+        config={
+          confirmDelete
+            ? {
+                title: "Delete payment?",
+                message: `Delete ${transaction.merchant} (${displayPaise(transaction.amountPaise)})? This cannot be undone.`,
+                confirmLabel: "Delete",
+                danger: true,
+                onConfirm: async () => {
+                  session.deleteTransaction(transaction.id);
+                  await session.persist();
+                  refresh();
+                  onClose();
+                },
+              }
+            : null
+        }
+        onClose={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }
@@ -1672,6 +1845,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
   const [editTxnId, setEditTxnId] = useState<string | null>(null);
   // undefined = closed, null = auto-detect the card, string = that card's id.
   const [importingFor, setImportingFor] = useState<string | null | undefined>(undefined);
+  const [confirmState, setConfirmState] = useState<ConfirmConfig | null>(null);
 
   const cards = session.state.creditCards;
   const now = nowIso();
@@ -1745,12 +1919,19 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
     refresh();
   };
 
-  const removeCard = async (card: CreditCardAccount) => {
-    if (!window.confirm(`Remove ${card.name} ··${card.last4}? Its payments stay in your ledger.`)) return;
-    session.state.creditCards = session.state.creditCards.filter((item) => item.id !== card.id);
-    await session.persist();
-    setOpenId(null);
-    refresh();
+  const removeCard = (card: CreditCardAccount) => {
+    setConfirmState({
+      title: `Remove ${card.name} ··${card.last4}?`,
+      message: "Its payments stay in your ledger, but the card tile and statement summary will be removed.",
+      confirmLabel: "Remove card",
+      danger: true,
+      onConfirm: async () => {
+        session.state.creditCards = session.state.creditCards.filter((item) => item.id !== card.id);
+        await session.persist();
+        setOpenId(null);
+        refresh();
+      },
+    });
   };
 
   const tagPayment = async (txnId: string, last4: string) => {
@@ -1995,6 +2176,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
       ) : null}
 
       {editTxn ? <EditSheet session={session} transaction={editTxn} refresh={refresh} onClose={() => setEditTxnId(null)} /> : null}
+      <ConfirmDialog config={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
 }
@@ -2477,6 +2659,7 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
   const [sbDate, setSbDate] = useState(sbBal?.asOfDate ?? defaultStartingDate());
   const [sbAmount, setSbAmount] = useState(sbBal != null ? String(Math.trunc(sbBal.startingBalancePaise / 100)) : "");
   const [sbMessage, setSbMessage] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmConfig | null>(null);
   const [cardMessage, setCardMessage] = useState("");
   const [category, setCategory] = useState("");
   const [password, setPassword] = useState("");
@@ -2559,15 +2742,22 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           </button>
           <button
             className="btn-secondary"
-            onClick={async () => {
+            onClick={() => {
               const count = session.repository.all().filter((txn) => txn.paymentMethod !== "Credit Card" && txn.cardLast4 == null).length;
-              const typed = window.prompt(`This deletes all ${count} savings account payments and clears the starting balance. Credit card payments stay. Type DELETE to confirm.`);
-              if (typed?.trim() !== "DELETE") return;
-              const removed = session.clearAccountTransactions();
-              await session.persist();
-              setSbAmount("");
-              setSbMessage(session.lastSaveError ?? `Deleted ${removed} savings account payment${removed === 1 ? "" : "s"}.`);
-              refresh();
+              setConfirmState({
+                title: "Clear savings account payments?",
+                message: `This deletes all ${count} savings account payments and clears the starting balance. Credit card payments stay.`,
+                confirmLabel: "Delete payments",
+                danger: true,
+                requireMfa: true,
+                onConfirm: async () => {
+                  const removed = session.clearAccountTransactions();
+                  await session.persist();
+                  setSbAmount("");
+                  setSbMessage(session.lastSaveError ?? `Deleted ${removed} savings account payment${removed === 1 ? "" : "s"}.`);
+                  refresh();
+                },
+              });
             }}
           >
             Clear savings account payments
@@ -2582,14 +2772,21 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
         <p className="settings-hint">Add cards, edit limits/billing dates, and import card PDF statements from the Cards page. Use this button to wipe only credit card transactions and statement balances.</p>
         <button
           className="btn-secondary"
-          onClick={async () => {
+          onClick={() => {
             const count = session.repository.all().filter((txn) => txn.paymentMethod === "Credit Card" || txn.cardLast4 != null).length;
-            const typed = window.prompt(`This deletes all ${count} credit card payments and resets imported card statement balances. Type DELETE to confirm.`);
-            if (typed?.trim() !== "DELETE") return;
-            const removed = session.clearCardTransactions();
-            await session.persist();
-            setCardMessage(session.lastSaveError ?? `Deleted ${removed} credit card payment${removed === 1 ? "" : "s"}.`);
-            refresh();
+            setConfirmState({
+              title: "Clear credit card payments?",
+              message: `This deletes all ${count} credit card payments and resets imported card statement balances.`,
+              confirmLabel: "Delete payments",
+              danger: true,
+              requireMfa: true,
+              onConfirm: async () => {
+                const removed = session.clearCardTransactions();
+                await session.persist();
+                setCardMessage(session.lastSaveError ?? `Deleted ${removed} credit card payment${removed === 1 ? "" : "s"}.`);
+                refresh();
+              },
+            });
           }}
         >
           Clear credit card payments
@@ -2650,13 +2847,20 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
                     type="button"
                     aria-label={`Remove ${item.name}`}
                     title={`Remove ${item.name}`}
-                    onClick={async () => {
-                      if (!window.confirm(`Remove the "${item.name}" category?`)) return;
-                      const problem = session.deleteCustomCategory(item.id);
-                      if (problem) { setCategoryMessage(problem); return; }
-                      setCategoryMessage(`Removed "${item.name}".`);
-                      await session.persist();
-                      refresh();
+                    onClick={() => {
+                      setConfirmState({
+                        title: `Remove "${item.name}"?`,
+                        message: `Remove the "${item.name}" custom category?`,
+                        confirmLabel: "Remove",
+                        danger: true,
+                        onConfirm: async () => {
+                          const problem = session.deleteCustomCategory(item.id);
+                          if (problem) { setCategoryMessage(problem); return; }
+                          setCategoryMessage(`Removed "${item.name}".`);
+                          await session.persist();
+                          refresh();
+                        },
+                      });
                     }}
                   >
                     <XIcon size={12} />
@@ -2753,15 +2957,23 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           <button
             className="primary danger"
             disabled={!pending || password.length < 12}
-            onClick={async () => {
-              if (!pending || !window.confirm("Replace all existing ledger data with this backup?")) return;
-              try {
-                await session.restore(pending, password, true);
-                setMessage("Ledger data was replaced from backup.");
-                refresh();
-              } catch (reason) {
-                setMessage(reason instanceof Error ? reason.message : "Replace failed.");
-              }
+            onClick={() => {
+              if (!pending) return;
+              setConfirmState({
+                title: "Replace all data?",
+                message: "Replace all existing ledger data with this backup? This cannot be undone.",
+                confirmLabel: "Replace all data",
+                danger: true,
+                onConfirm: async () => {
+                  try {
+                    await session.restore(pending, password, true);
+                    setMessage("Ledger data was replaced from backup.");
+                    refresh();
+                  } catch (reason) {
+                    setMessage(reason instanceof Error ? reason.message : "Replace failed.");
+                  }
+                },
+              });
             }}
           >
             Replace all data
@@ -2784,15 +2996,22 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           </button>
           <button
             className="primary danger"
-            onClick={async () => {
+            onClick={() => {
               const total = session.repository.all().length;
-              const typed = window.prompt(`This deletes all ${total} payments and cannot be undone. Type DELETE to confirm.`);
-              if (typed?.trim() !== "DELETE") return;
-              const removed = session.clearAllTransactions();
-              await session.persist();
-              setSbAmount("");
-              setResetMessage(session.lastSaveError ?? `Deleted ${removed} payment${removed === 1 ? "" : "s"}. Import your statements to start fresh.`);
-              refresh();
+              setConfirmState({
+                title: "Delete all payments?",
+                message: `This deletes all ${total} payments and cannot be undone.`,
+                confirmLabel: "Delete all",
+                danger: true,
+                requireMfa: true,
+                onConfirm: async () => {
+                  const removed = session.clearAllTransactions();
+                  await session.persist();
+                  setSbAmount("");
+                  setResetMessage(session.lastSaveError ?? `Deleted ${removed} payment${removed === 1 ? "" : "s"}. Import your statements to start fresh.`);
+                  refresh();
+                },
+              });
             }}
           >
             Delete all payments
@@ -2812,6 +3031,7 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           <button className="primary" onClick={() => void onLock()}>Sign out</button>
         </div>
       </div>
+      <ConfirmDialog config={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
 }

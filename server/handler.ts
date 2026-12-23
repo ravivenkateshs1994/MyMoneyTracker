@@ -208,6 +208,26 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
+    if (url.pathname === "/api/mfa/confirm" && req.method === "POST") {
+      const username = verifySessionToken(cookieToken(req));
+      if (!username) {
+        send(res, 401, { error: "Sign in first." });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { code?: string };
+      const user = await findUserByUsername(username);
+      if (!user?.totp_enabled || !user.totp_secret) {
+        send(res, 400, { error: "Enable MFA in Settings → Two-factor authentication first." });
+        return true;
+      }
+      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
+        send(res, 400, { error: "Invalid 6-digit authenticator code." });
+        return true;
+      }
+      send(res, 200, { ok: true });
+      return true;
+    }
+
     if ((url.pathname === "/api/logout" || url.pathname === "/api/lock") && req.method === "POST") {
       send(res, 200, { ok: true }, { "Set-Cookie": clearSessionCookie(req) });
       return true;
