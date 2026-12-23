@@ -278,6 +278,7 @@ export interface ManualCashEntry {
 
 export interface ManualEntry extends ManualCashEntry {
   paymentMethod: PaymentMethod;
+  cardLast4?: string | null;
 }
 
 export interface RecurringRule {

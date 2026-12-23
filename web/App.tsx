@@ -5,10 +5,10 @@ import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } fro
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
 import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
-import { budgetProgress, categoryTotals, detectSubscriptions, summarizeMonth } from "../src/core/planning";
+import { budgetProgress, categoryTotals, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
-import { affectsTotals, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
+import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
 import { methodSpend, weeklyWrap } from "../src/core/wrap";
 import { exportTransactionsCSV, readyRowNumbers } from "../src/data/csv";
 import { commitStatementFile, previewStatementFile } from "../src/data/statements";
@@ -45,7 +45,7 @@ import {
 } from "./icons";
 
 type Tab = "home" | "payments" | "insights" | "split" | "plan";
-type PlanPage = "hub" | "budget" | "subscriptions" | "cards" | "emi" | "income" | "days" | "methods" | "goals" | "import" | "settings";
+type PlanPage = "hub" | "budget" | "cards" | "income" | "days" | "methods" | "goals" | "import" | "settings";
 type PayFilter = "all" | "spent" | "received";
 
 const WEEK = ["M", "T", "W", "T", "F", "S", "S"];
@@ -435,7 +435,6 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
   const focusRows = visible.filter((txn) => startOfIndiaDay(txn.transactionDate) === startOfIndiaDay(focusIso));
   const earlier = visible.filter((txn) => !focusRows.includes(txn) && days.some((day) => startOfIndiaDay(day) === startOfIndiaDay(txn.transactionDate)));
-  const subs = detectSubscriptions(session.visibleTransactions());
   const food = categoryTotals(session.visibleTransactions(), month).find((item) => item.categoryID === CategoryID.food);
   return (
     <>
@@ -503,12 +502,6 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
       {figures.incomePaise > 0 ? <p className="green">{displayPaise(figures.incomePaise)} came in this month.</p> : null}
       <div className="card sage">
         <h2>This week</h2>
-        {subs[0] ? (
-          <div className="inset split">
-            <span>New: {subs[0].name} {displayPaise(subs[0].typicalAmountPaise)} a month</span>
-            <button className="ghost" onClick={() => onOpenPlan("subscriptions")}>Review</button>
-          </div>
-        ) : null}
         {food ? (
           <div className="inset split">
             <span>Food {displayPaise(food.paise)} this month</span>
@@ -573,7 +566,7 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
       if (chip === "Grocery") return /grocer/i.test(name);
       return name.toLowerCase().includes(chip.toLowerCase()) || txn.categoryID === chip.toLowerCase();
     })
-    .filter((txn) => method === "All" || txn.paymentMethod === method)
+    .filter((txn) => method === "All" || (method.startsWith("card:") ? txn.cardLast4 === method.slice(5) : txn.paymentMethod === method))
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
   const totalSpent = rows.filter((txn) => txn.flags.countsAsConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
   const groups = groupByDay(rows);
@@ -604,6 +597,18 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
       </div>
       <div className="wrap">{chips.map((item) => <button key={item} className={`pill ${chip === item ? "active" : ""}`} onClick={() => setChip(item)}>{item}</button>)}</div>
       <div className="wrap" style={{ marginTop: 6 }}>{methodChips.map((item) => <button key={item} className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>)}</div>
+      {session.state.creditCards.length > 0 ? (
+        <div className="wrap" style={{ marginTop: 6 }}>
+          {session.state.creditCards.map((card) => {
+            const value = `card:${card.last4}`;
+            return (
+              <button key={card.id} className={`pill card-pill ${method === value ? "active" : ""}`} onClick={() => setMethod(method === value ? "All" : value)}>
+                <CardIcon size={12} /> {card.name} ··{card.last4}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       <div className="filter-summary">
         <span>{rows.length} payment{rows.length === 1 ? "" : "s"} · Spent {displayPaise(totalSpent)}</span>
         {hasFilters ? (
@@ -824,19 +829,12 @@ function SplitScreen({ session, refresh }: { session: LedgerSession; refresh: ()
 
 function PlanScreen({ session, refresh, page, setPage, onLock }: { session: LedgerSession; refresh: () => void; page: PlanPage; setPage: (page: PlanPage) => void; onLock: () => Promise<void> }) {
   const month = yearMonthContaining(nowIso());
-  const due = [
-    ...session.state.bills.filter((bill) => bill.active).map((bill) => ({ title: bill.name, detail: `Due day ${bill.dueDay}`, amount: bill.amountPaise })),
-    ...session.state.emis.map((emi) => ({ title: emi.name, detail: `Due day ${emi.dueDay}`, amount: emi.monthlyPaise })),
-    ...detectSubscriptions(session.visibleTransactions()).map((item) => ({ title: item.name, detail: "Subscription", amount: item.typicalAmountPaise })),
-  ];
   if (page !== "hub") {
     return (
       <>
         <button className="ghost back-link" onClick={() => setPage("hub")}>‹ Plan</button>
         {page === "budget" ? <BudgetForm session={session} refresh={refresh} /> : null}
-        {page === "subscriptions" ? <BillsForm session={session} refresh={refresh} /> : null}
         {page === "cards" ? <CardsForm session={session} refresh={refresh} /> : null}
-        {page === "emi" ? <EmiForm session={session} refresh={refresh} /> : null}
         {page === "income" ? <IncomeForm session={session} refresh={refresh} /> : null}
         {page === "days" ? <SpendByDay session={session} /> : null}
         {page === "methods" ? <SpendByMethod session={session} /> : null}
@@ -849,15 +847,8 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
   return (
     <>
-      <p className="eyebrow">Budgets, bills, and backups</p>
+      <p className="eyebrow">Budgets, cards, and backups</p>
       <h1>Plan</h1>
-      <h2>{due.length === 0 ? "Nothing is due this month." : "Coming up"}</h2>
-      {due.slice(0, 4).map((item) => (
-        <div key={item.title + item.detail} className="card split">
-          <div><strong>{item.title}</strong><p>{item.detail}</p></div>
-          <strong>{displayPaise(item.amount)}</strong>
-        </div>
-      ))}
       <h2>Saving for</h2>
       <button className="card listrow" onClick={() => setPage("goals")}>
         <div>
@@ -869,9 +860,7 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
       <h2>Manage your money</h2>
       <div className="card plan-grid">
         <PlanRow icon={<WalletIcon size={16} />} label="Monthly budget" value={session.state.budgets.find((item) => item.month.month === month.month)?.overallLimitPaise ?? undefined} onClick={() => setPage("budget")} />
-        <PlanRow icon={<RepeatIcon size={16} />} label="Subscriptions" valueLabel={`${session.state.bills.length} planned`} onClick={() => setPage("subscriptions")} />
         <PlanRow icon={<CardIcon size={16} />} label="Credit cards" valueLabel={session.state.creditCards.length ? `${session.state.creditCards.length} cards` : "Add a card"} onClick={() => setPage("cards")} />
-        <PlanRow icon={<CalendarIcon size={16} />} label="EMIs and loans" valueLabel={`${session.state.emis.length} active`} onClick={() => setPage("emi")} />
         <PlanRow icon={<ArrowDownLeftIcon size={16} />} label="Income sources" valueLabel={income ? `${displayPaise(income)} a month` : "None yet"} onClick={() => setPage("income")} />
         <PlanRow icon={<ChartIcon size={16} />} label="Spending by day" onClick={() => setPage("days")} />
         <PlanRow icon={<CardIcon size={16} />} label="Spending by card" onClick={() => setPage("methods")} />
@@ -901,8 +890,13 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
   const [mode, setMode] = useState<"quick" | "manual" | "import">("quick");
   const [text, setText] = useState("");
   const [message, setMessage] = useState("");
-  const preview = text.trim() ? parseTypedPayment(text, nowIso(), new CategoryCatalog(session.state.categories)) : null;
+  const cards = session.state.creditCards;
+  const cardMatch = text.trim() ? matchCard(text, cards) : null;
+  const preview = text.trim() ? parseTypedPayment(cardMatch?.rest ?? text, nowIso(), new CategoryCatalog(session.state.categories)) : null;
   const categoryName = preview ? session.state.categories.find((item) => item.id === preview.categoryID)?.name ?? preview.categoryID : "";
+  const quickCard = preview
+    ? cardMatch?.card ?? (preview.paymentMethod === "Credit Card" && cards.length === 1 ? cards[0] : null)
+    : null;
 
   const submitQuick = async () => {
     if (!preview) { setMessage("Type a shop and an amount, for example uber 340 yesterday."); return; }
@@ -912,7 +906,8 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
       merchant: preview.merchant,
       categoryID: preview.categoryID,
       transactionType: preview.transactionType,
-      paymentMethod: preview.paymentMethod,
+      paymentMethod: quickCard ? "Credit Card" : preview.paymentMethod,
+      cardLast4: quickCard?.last4 ?? null,
       transactionDate: preview.transactionDate,
       notes: null,
     });
@@ -946,7 +941,10 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
           <div>
             {preview ? (
               <div className="inset split" style={{ marginBottom: 10 }}>
-                <div><strong>{preview.merchant}</strong><p>{categoryName}</p></div>
+                <div>
+                  <strong>{preview.merchant}</strong>
+                  <p>{categoryName}{quickCard ? <> · <span className="card-chip-inline"><CardIcon size={12} /> {quickCard.name} ··{quickCard.last4}</span></> : null}</p>
+                </div>
                 <div style={{ textAlign: "right" }}><strong>{displayPaise(preview.amountPaise)}</strong><p>{preview.dateLabel}</p></div>
               </div>
             ) : null}
@@ -962,6 +960,7 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
             </div>
             <p className="caption" style={{ marginTop: 10 }}>
               Type a merchant, amount, and optional date — e.g. <em>Uber 340 yesterday</em> or <em>Salary 85000</em>.
+              {cards.length > 0 ? <> Mention a card name or last 4 digits to put it on that card — e.g. <em>Amazon 899 on {cards[0].last4}</em>.</> : null}
             </p>
           </div>
         ) : null}
@@ -984,6 +983,7 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
 function ManualFields({ session, refresh, onSaved }: { session: LedgerSession; refresh: () => void; onSaved: () => void }) {
   const [type, setType] = useState<TransactionType>("Expense");
   const [method, setMethod] = useState<PaymentMethod>("UPI");
+  const [cardLast4, setCardLast4] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
   const todayParts = indiaParts(nowIso());
@@ -1007,6 +1007,7 @@ function ManualFields({ session, refresh, onSaved }: { session: LedgerSession; r
       categoryID,
       transactionType: type,
       paymentMethod: method,
+      cardLast4: method === "Credit Card" ? cardLast4 : null,
       transactionDate: parsed,
       notes: null,
     });
@@ -1065,10 +1066,14 @@ function ManualFields({ session, refresh, onSaved }: { session: LedgerSession; r
 
       <div className="settings-grid-2">
         <div className="settings-field">
-          <label htmlFor="manual-method">Payment method</label>
-          <select id="manual-method" value={method} onChange={(event) => setMethod(event.target.value as PaymentMethod)}>
-            {METHODS.map((item) => <option key={item} value={item}>{item}</option>)}
-          </select>
+          <label htmlFor="manual-method">Paid with</label>
+          <MethodSelect
+            session={session}
+            id="manual-method"
+            method={method}
+            cardLast4={cardLast4}
+            onChange={(nextMethod, nextCard) => { setMethod(nextMethod); setCardLast4(nextCard); }}
+          />
         </div>
         <div className="settings-field">
           <label htmlFor="manual-category">Category</label>
@@ -1089,6 +1094,8 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
   const [merchant, setMerchant] = useState(transaction.merchant);
   const [date, setDate] = useState(formatIndiaDate(transaction.transactionDate));
   const [categoryID, setCategoryID] = useState(transaction.categoryID);
+  const [method, setMethod] = useState<PaymentMethod>(transaction.paymentMethod);
+  const [cardLast4, setCardLast4] = useState<string | null>(transaction.cardLast4);
   return (
     <div className="sheet" onClick={onClose}>
       <div className="panel" onClick={(event) => event.stopPropagation()}>
@@ -1103,12 +1110,28 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
         <Field label="Date (DD-MM-YYYY)">
           <input value={date} onChange={(event) => setDate(event.target.value)} />
         </Field>
+        <Field label="Paid with">
+          <MethodSelect
+            session={session}
+            id="edit-method"
+            method={method}
+            cardLast4={cardLast4}
+            onChange={(nextMethod, nextCard) => { setMethod(nextMethod); setCardLast4(nextCard); }}
+          />
+        </Field>
         <div className="wrap">{session.state.categories.map((category) => <button key={category.id} className={`pill ${categoryID === category.id ? "active" : ""}`} onClick={() => setCategoryID(category.id)}>{category.name}</button>)}</div>
         <button className="primary" onClick={async () => {
           const paise = parsePaise(amount);
           const parsed = parseBankDate(date);
           if (paise == null || !parsed) return;
-          session.updateTransaction(transaction.id, { amountPaise: paise, merchant, categoryID, transactionDate: parsed });
+          session.updateTransaction(transaction.id, {
+            amountPaise: paise,
+            merchant,
+            categoryID,
+            transactionDate: parsed,
+            paymentMethod: method,
+            cardLast4: method === "Credit Card" ? cardLast4 : method === transaction.paymentMethod ? transaction.cardLast4 : null,
+          });
           await session.persist();
           refresh();
           onClose();
@@ -1150,107 +1173,275 @@ function BudgetForm({ session, refresh }: { session: LedgerSession; refresh: () 
   );
 }
 
-function BillsForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
-  const [day, setDay] = useState("1");
+type CardDraft = { name: string; last4: string; limit: string; billingDay: string };
+
+function validateCardDraft(draft: CardDraft, cards: CreditCardAccount[], editingId: string | null): string | null {
+  if (!/^[0-9]{4}$/.test(draft.last4.trim())) return "Enter exactly 4 digits for the card number.";
+  const limitPaise = parsePaise(draft.limit);
+  if (limitPaise == null || limitPaise <= 0) return "Enter a credit limit greater than 0.";
+  const day = Number(draft.billingDay);
+  if (!Number.isInteger(day) || day < 1 || day > 28) return "Bill date must be a day between 1 and 28.";
+  if (cards.some((card) => card.last4 === draft.last4.trim() && card.id !== editingId)) return "A card ending in these digits already exists.";
+  return null;
+}
+
+function CardDraftFields({ idPrefix, draft, setDraft }: { idPrefix: string; draft: CardDraft; setDraft: (draft: CardDraft) => void }) {
   return (
-    <div className="card">
-      <h2>Subscriptions and bills</h2>
-      <Field label="Subscription or bill name">
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Spotify" />
-      </Field>
-      <Field label="Amount (₹)">
-        <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
-      </Field>
-      <Field label="Due day of month (1–31)">
-        <input value={day} onChange={(event) => setDay(event.target.value)} placeholder="Due day" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const paise = parsePaise(amount);
-        const dueDay = Number(day);
-        if (!name.trim() || paise == null || dueDay < 1 || dueDay > 28) return;
-        session.state.bills.push({ id: newGoalId(), name: name.trim(), amountPaise: paise, dueDay, categoryID: CategoryID.subscriptions, active: true });
-        await session.persist();
-        refresh();
-      }}>Add bill</button>
-      {session.state.bills.map((bill) => (
-        <div key={bill.id} className="split"><span>{bill.name} · {displayPaise(bill.amountPaise)} · day {bill.dueDay}</span><button className="ghost" onClick={async () => { session.state.bills = session.state.bills.filter((item) => item.id !== bill.id); await session.persist(); refresh(); }}>Delete</button></div>
-      ))}
-    </div>
+    <>
+      <div className="settings-field">
+        <label htmlFor={`${idPrefix}-name`}>Card name</label>
+        <input id={`${idPrefix}-name`} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="e.g. ICICI Amazon Pay" />
+      </div>
+      <div className="settings-grid-2">
+        <div className="settings-field">
+          <label htmlFor={`${idPrefix}-last4`}>Last 4 digits</label>
+          <input id={`${idPrefix}-last4`} inputMode="numeric" maxLength={4} value={draft.last4} onChange={(event) => setDraft({ ...draft, last4: event.target.value.replace(/[^0-9]/g, "") })} placeholder="1234" />
+        </div>
+        <div className="settings-field">
+          <label htmlFor={`${idPrefix}-day`}>Bill generated on (day)</label>
+          <input id={`${idPrefix}-day`} inputMode="numeric" value={draft.billingDay} onChange={(event) => setDraft({ ...draft, billingDay: event.target.value.replace(/[^0-9]/g, "") })} placeholder="1–28" />
+        </div>
+      </div>
+      <div className="settings-field">
+        <label htmlFor={`${idPrefix}-limit`}>Credit limit (₹)</label>
+        <input id={`${idPrefix}-limit`} inputMode="decimal" value={draft.limit} onChange={(event) => setDraft({ ...draft, limit: event.target.value })} placeholder="e.g. 200000" />
+      </div>
+    </>
   );
 }
 
 function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [name, setName] = useState("");
-  const [last4, setLast4] = useState("");
-  const [limit, setLimit] = useState("");
-  const month = yearMonthContaining(nowIso());
+  const emptyDraft: CardDraft = { name: "", last4: "", limit: "", billingDay: "1" };
+  const [adding, setAdding] = useState(session.state.creditCards.length === 0);
+  const [draft, setDraft] = useState<CardDraft>(emptyDraft);
+  const [error, setError] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<CardDraft>(emptyDraft);
+  const [editError, setEditError] = useState("");
+  const [editTxnId, setEditTxnId] = useState<string | null>(null);
+
+  const cards = session.state.creditCards;
+  const now = nowIso();
+  const month = yearMonthContaining(now);
+  const knownLast4 = new Set(cards.map((card) => card.last4));
+  const visible = session.visibleTransactions();
+  const untagged = visible
+    .filter((txn) => txn.paymentMethod === "Credit Card" && (!txn.cardLast4 || !knownLast4.has(txn.cardLast4)) && yearMonthContains(month, txn.transactionDate))
+    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+
+  const cycles = cards.map((card) => {
+    const cycle = cardCycle(card.billingDay, now);
+    const spent = session.cardSpendPaise(card.last4, cycle.startMs, cycle.endMs);
+    return { card, cycle, spent };
+  });
+  const totalLimit = cards.reduce((sum, card) => sum + card.limitPaise, 0);
+  const totalSpent = cycles.reduce((sum, item) => sum + item.spent, 0);
+  const totalUtil = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
+  const editTxn = editTxnId ? visible.find((txn) => txn.id === editTxnId) ?? null : null;
+
+  const addCard = async () => {
+    const problem = validateCardDraft(draft, cards, null);
+    if (problem) { setError(problem); return; }
+    session.state.creditCards.push({
+      id: newGoalId(),
+      name: draft.name.trim() || "Card",
+      last4: draft.last4.trim(),
+      limitPaise: parsePaise(draft.limit) ?? 0,
+      billingDay: Number(draft.billingDay),
+    });
+    await session.persist();
+    setDraft(emptyDraft);
+    setError("");
+    setAdding(false);
+    refresh();
+  };
+
+  const saveEdit = async (card: CreditCardAccount) => {
+    const problem = validateCardDraft(editDraft, cards, card.id);
+    if (problem) { setEditError(problem); return; }
+    const nextLast4 = editDraft.last4.trim();
+    if (nextLast4 !== card.last4) {
+      for (const txn of session.repository.all().filter((item) => item.cardLast4 === card.last4)) {
+        session.updateTransaction(txn.id, { cardLast4: nextLast4 });
+      }
+    }
+    card.name = editDraft.name.trim() || "Card";
+    card.last4 = nextLast4;
+    card.limitPaise = parsePaise(editDraft.limit) ?? card.limitPaise;
+    card.billingDay = Number(editDraft.billingDay);
+    await session.persist();
+    setEditingId(null);
+    setEditError("");
+    refresh();
+  };
+
+  const removeCard = async (card: CreditCardAccount) => {
+    if (!window.confirm(`Remove ${card.name} ··${card.last4}? Its payments stay in your ledger.`)) return;
+    session.state.creditCards = session.state.creditCards.filter((item) => item.id !== card.id);
+    await session.persist();
+    setOpenId(null);
+    refresh();
+  };
+
+  const tagPayment = async (txnId: string, last4: string) => {
+    session.updateTransaction(txnId, { paymentMethod: "Credit Card", cardLast4: last4 });
+    await session.persist();
+    refresh();
+  };
+
   return (
-    <div className="card">
-      <h2>Credit cards</h2>
-      <p>Only the last 4 digits are stored.</p>
-      <Field label="Card name">
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Card name" />
-      </Field>
-      <Field label="Last 4 digits">
-        <input value={last4} onChange={(event) => setLast4(event.target.value)} placeholder="1234" />
-      </Field>
-      <Field label="Credit limit (₹)">
-        <input value={limit} onChange={(event) => setLimit(event.target.value)} placeholder="Limit" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const limitPaise = parsePaise(limit);
-        if (!/^[0-9]{4}$/.test(last4) || limitPaise == null) return;
-        session.state.creditCards.push({ id: newGoalId(), name: name.trim() || "Card", last4, limitPaise, billingDay: 1 });
-        await session.persist();
-        refresh();
-      }}>Add card</button>
-      {session.state.creditCards.map((card) => {
-        const spent = session.visibleTransactions()
-          .filter((txn) => affectsTotals(txn) && txn.paymentMethod === "Credit Card" && txn.cardLast4 === card.last4 && yearMonthContains(month, txn.transactionDate) && txn.flags.countsAsConsumptionExpense)
-          .reduce((sum, txn) => sum + txn.amountPaise, 0);
-        return <p key={card.id}>{card.name} · XX{card.last4} · {displayPaise(spent)} of {displayPaise(card.limitPaise)}</p>;
-      })}
+    <div className="cc-page">
+      <div className="card">
+        <div className="split">
+          <h2 style={{ margin: 0 }}>Credit cards</h2>
+          <button className={adding ? "ghost-btn" : "primary small"} onClick={() => { setAdding(!adding); setError(""); }}>
+            {adding ? <><XIcon size={14} /> Cancel</> : <><PlusIcon size={14} /> Add card</>}
+          </button>
+        </div>
+        <p className="caption">Only the last 4 digits are stored. Payments you put on a card count towards its current bill.</p>
+
+        {cards.length > 0 ? (
+          <div className="cc-summary">
+            <div><span>Current bills</span><strong>{displayPaise(totalSpent)}</strong></div>
+            <div><span>Total limit</span><strong>{compact(totalLimit)}</strong></div>
+            <div><span>Used</span><strong className={utilClass(totalUtil)}>{totalUtil}%</strong></div>
+          </div>
+        ) : null}
+
+        {adding ? (
+          <div className="cc-form">
+            <CardDraftFields idPrefix="cc-new" draft={draft} setDraft={setDraft} />
+            {error ? <p className="warn" style={{ margin: 0 }}>{error}</p> : null}
+            <button className="primary" onClick={() => void addCard()}>Save card</button>
+          </div>
+        ) : null}
+
+        {cards.length === 0 && !adding ? <p className="caption">No cards yet. Add one to track its bill and limit.</p> : null}
+
+        <div className="cc-grid">
+          {cycles.map(({ card, cycle, spent }, index) => {
+            const pct = card.limitPaise > 0 ? Math.min(100, Math.round((spent / card.limitPaise) * 100)) : 0;
+            const open = openId === card.id;
+            const cardTxns = visible
+              .filter((txn) => txn.cardLast4 === card.last4)
+              .filter((txn) => { const at = Date.parse(txn.transactionDate); return at >= cycle.startMs && at <= cycle.endMs; })
+              .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+            return (
+              <div key={card.id} className={`cc-item ${open ? "open" : ""}`}>
+                <button
+                  type="button"
+                  className={`cc-face cc-theme-${index % 4}`}
+                  aria-expanded={open}
+                  onClick={() => { setOpenId(open ? null : card.id); setEditingId(null); }}
+                >
+                  <div className="cc-top">
+                    <span className="cc-name">{card.name}</span>
+                    <span className="cc-chip" aria-hidden="true" />
+                  </div>
+                  <div className="cc-number">•••• •••• •••• {card.last4}</div>
+                  <div className="cc-spend">
+                    <div>
+                      <span className="cc-label">This bill</span>
+                      <strong>{displayPaise(spent)}</strong>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <span className="cc-label">Available</span>
+                      <strong>{compact(Math.max(0, card.limitPaise - spent))}</strong>
+                    </div>
+                  </div>
+                  <div className="cc-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% of limit used`}>
+                    <span className={utilClass(pct)} style={{ width: `${Math.max(pct, spent > 0 ? 2 : 0)}%` }} />
+                  </div>
+                  <div className="cc-foot">
+                    <span>{pct}% of {compact(card.limitPaise)}</span>
+                    <span>Bill on {cycle.dueLabel}</span>
+                  </div>
+                </button>
+
+                {open ? (
+                  <div className="cc-detail">
+                    {editingId === card.id ? (
+                      <div className="cc-form">
+                        <CardDraftFields idPrefix={`cc-edit-${card.id}`} draft={editDraft} setDraft={setEditDraft} />
+                        {editError ? <p className="warn" style={{ margin: 0 }}>{editError}</p> : null}
+                        <div className="cc-actions">
+                          <button className="primary small" onClick={() => void saveEdit(card)}><CheckIcon size={14} /> Save</button>
+                          <button className="ghost-btn" onClick={() => { setEditingId(null); setEditError(""); }}>Cancel</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="cc-actions">
+                          <button className="ghost-btn" onClick={() => {
+                            setEditingId(card.id);
+                            setEditError("");
+                            setEditDraft({ name: card.name, last4: card.last4, limit: String(card.limitPaise / 100), billingDay: String(card.billingDay) });
+                          }}><EditIcon size={14} /> Edit</button>
+                          <button className="ghost-btn danger-text" onClick={() => void removeCard(card)}><XIcon size={14} /> Remove</button>
+                        </div>
+                        <p className="cc-subhead">Since {cycle.startLabel} · {cardTxns.length} payment{cardTxns.length === 1 ? "" : "s"}</p>
+                        {cardTxns.length === 0 ? (
+                          <p className="caption">Nothing on this card in the current bill yet. Choose this card under "Paid with" when you add a payment.</p>
+                        ) : (
+                          <div className="cc-txns">
+                            {cardTxns.slice(0, 8).map((txn) => (
+                              <button key={txn.id} type="button" className="cc-txn" onClick={() => setEditTxnId(txn.id)}>
+                                <span className="grow">
+                                  <strong>{txn.merchant}</strong>
+                                  <span className="caption">{formatIndiaDate(txn.transactionDate)} · {session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID}</span>
+                                </span>
+                                <strong className={txn.flags.countsAsConsumptionExpense ? "" : "pos"}>
+                                  {txn.flags.countsAsConsumptionExpense ? "" : "+"}{displayPaise(txn.amountPaise)}
+                                </strong>
+                              </button>
+                            ))}
+                            {cardTxns.length > 8 ? <p className="caption">+{cardTxns.length - 8} more in Payments (filter by this card).</p> : null}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {cards.length > 0 && untagged.length > 0 ? (
+        <div className="card">
+          <h2>Which card was this?</h2>
+          <p className="caption">{untagged.length} credit card payment{untagged.length === 1 ? "" : "s"} this month aren't linked to a card yet. Pick a card to count it in that bill.</p>
+          <div className="cc-txns">
+            {untagged.slice(0, 6).map((txn) => (
+              <div key={txn.id} className="cc-untagged">
+                <span className="grow">
+                  <strong>{txn.merchant}</strong>
+                  <span className="caption">{formatIndiaDate(txn.transactionDate)} · {displayPaise(txn.amountPaise)}</span>
+                </span>
+                <div className="wrap">
+                  {cards.map((card) => (
+                    <button key={card.id} className="pill card-pill" onClick={() => void tagPayment(txn.id, card.last4)}>
+                      ··{card.last4}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {editTxn ? <EditSheet session={session} transaction={editTxn} refresh={refresh} onClose={() => setEditTxnId(null)} /> : null}
     </div>
   );
 }
 
-function EmiForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [name, setName] = useState("");
-  const [monthly, setMonthly] = useState("");
-  const [remaining, setRemaining] = useState("");
-  const [months, setMonths] = useState("");
-  const [due, setDue] = useState("5");
-  return (
-    <div className="card">
-      <h2>EMIs and loans</h2>
-      <Field label="Loan name">
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Loan name" />
-      </Field>
-      <Field label="Monthly EMI (₹)">
-        <input value={monthly} onChange={(event) => setMonthly(event.target.value)} placeholder="Monthly EMI" />
-      </Field>
-      <Field label="Due day of month (1–31)">
-        <input value={due} onChange={(event) => setDue(event.target.value)} placeholder="Due day" />
-      </Field>
-      <Field label="Remaining principal (₹)">
-        <input value={remaining} onChange={(event) => setRemaining(event.target.value)} placeholder="Remaining principal" />
-      </Field>
-      <Field label="Months left">
-        <input value={months} onChange={(event) => setMonths(event.target.value)} placeholder="Months left" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const monthlyPaise = parsePaise(monthly);
-        const remainingPaise = parsePaise(remaining) ?? 0;
-        if (!name.trim() || monthlyPaise == null) return;
-        session.state.emis.push({ id: newGoalId(), name: name.trim(), principalPaise: remainingPaise, remainingPaise, monthlyPaise, dueDay: Number(due) || 5, remainingMonths: Number(months) || 0 });
-        await session.persist();
-        refresh();
-      }}>Add EMI</button>
-      {session.state.emis.map((emi) => <p key={emi.id}>{emi.name} · {displayPaise(emi.monthlyPaise)} · day {emi.dueDay} · {emi.remainingMonths} months left</p>)}
-    </div>
-  );
+function utilClass(pct: number): string {
+  if (pct >= 75) return "util-high";
+  if (pct >= 30) return "util-mid";
+  return "util-low";
 }
 
 function IncomeForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
@@ -2049,7 +2240,9 @@ function DayGroup({ title, rows, session, onOpen }: { title: string; rows: Trans
               <strong>{txn.merchant}</strong>
               <div className="txn-meta">
                 <span className="caption">{name}</span>
-                {txn.paymentMethod ? <span className="method-tag">{txn.paymentMethod}</span> : null}
+                {txn.paymentMethod === "Credit Card" && txn.cardLast4
+                  ? <span className="method-tag card-tag"><CardIcon size={11} /> {cardLabel(session, txn.cardLast4)}</span>
+                  : txn.paymentMethod ? <span className="method-tag">{txn.paymentMethod}</span> : null}
               </div>
             </div>
             <div className="amount">{displayPaise(txn.amountPaise)}</div>
@@ -2074,6 +2267,85 @@ function groupByDay(rows: Transaction[]): Array<{ title: string; rows: Transacti
     else groups.push({ title, rows: [txn] });
   }
   return groups;
+}
+
+const INDIA_OFFSET_MS = 330 * 60 * 1000;
+
+function cardCycle(billingDay: number, iso: string): { startMs: number; endMs: number; startLabel: string; dueLabel: string } {
+  const day = Math.min(28, Math.max(1, Math.trunc(billingDay) || 1));
+  const today = indiaParts(iso);
+  let year = today.year;
+  let month = today.month;
+  if (today.day < day) {
+    month -= 1;
+    if (month === 0) { month = 12; year -= 1; }
+  }
+  const startMs = Date.UTC(year, month - 1, day) - INDIA_OFFSET_MS;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+  const endMs = Date.UTC(nextYear, nextMonth - 1, day) - INDIA_OFFSET_MS - 1;
+  return {
+    startMs,
+    endMs,
+    startLabel: `${day} ${MONTHS[month - 1].slice(0, 3)}`,
+    dueLabel: `${day} ${MONTHS[nextMonth - 1].slice(0, 3)}`,
+  };
+}
+
+const CARD_NAME_NOISE = new Set(["card", "credit", "bank", "the", "and", "pay", "cc"]);
+
+function matchCard<T extends { name: string; last4: string }>(text: string, cards: T[]): { card: T; rest: string } | null {
+  for (const card of cards) {
+    const digits = new RegExp(`\\s*(?:\\b(?:on|via|with|using)\\s+)?(?:card\\s*)?(?:xx|x{2,}|\\*+|··)?\\b${card.last4}\\b`, "i");
+    if (!digits.test(text)) continue;
+    const rest = text.replace(digits, " ").replace(/\s+/g, " ").trim();
+    if (/[0-9]/.test(rest)) return { card, rest };
+  }
+  for (const card of cards) {
+    const words = card.name.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length >= 3 && !CARD_NAME_NOISE.has(word));
+    for (const word of words) {
+      const phrase = new RegExp(`\\s*\\b(?:on|via|with|using)\\s+(?:my\\s+)?${word}\\b(?:\\s+card)?`, "i");
+      if (phrase.test(text)) return { card, rest: text.replace(phrase, " ").replace(/\s+/g, " ").trim() };
+    }
+  }
+  return null;
+}
+
+function cardLabel(session: LedgerSession, last4: string | null): string | null {
+  if (!last4) return null;
+  const card = session.state.creditCards.find((item) => item.last4 === last4);
+  return card ? `${card.name} ··${last4}` : `Card ··${last4}`;
+}
+
+function MethodSelect({ session, id, method, cardLast4, onChange }: {
+  session: LedgerSession;
+  id: string;
+  method: PaymentMethod;
+  cardLast4: string | null;
+  onChange: (method: PaymentMethod, cardLast4: string | null) => void;
+}) {
+  const cards = session.state.creditCards;
+  const value = method === "Credit Card" && cardLast4 && cards.some((card) => card.last4 === cardLast4) ? `card:${cardLast4}` : method;
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(event) => {
+        const next = event.target.value;
+        if (next.startsWith("card:")) onChange("Credit Card", next.slice(5));
+        else onChange(next as PaymentMethod, null);
+      }}
+    >
+      {cards.length > 0 ? (
+        <optgroup label="Your credit cards">
+          {cards.map((card) => <option key={card.id} value={`card:${card.last4}`}>{card.name} ··{card.last4}</option>)}
+        </optgroup>
+      ) : null}
+      <optgroup label="Other methods">
+        {METHODS.map((item) => <option key={item} value={item}>{item === "Credit Card" && cards.length > 0 ? "Credit Card (other)" : item}</option>)}
+      </optgroup>
+    </select>
+  );
 }
 
 function compact(paise: number): string {

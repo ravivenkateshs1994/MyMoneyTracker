@@ -13,6 +13,15 @@ export interface ParsedIngestPayment {
   paymentMethod: PaymentMethod;
   transactionDate: string;
   notes: string | null;
+  cardLast4: string | null;
+}
+
+function extractCardLast4(text: string): string | null {
+  if (!/\bcard\b/i.test(text)) return null;
+  const match =
+    text.match(/\bcard\b[^0-9]{0,24}?(?:ending(?:\s+(?:with|in))?\s*)?(?:[x*•]+\s*)?([0-9]{4})\b/i) ??
+    text.match(/\b(?:xx|x{3,}|\*{2,})([0-9]{4})\b/i);
+  return match ? match[1] : null;
 }
 
 function detectMethod(text: string): PaymentMethod {
@@ -43,7 +52,7 @@ function extractAmountPaise(text: string): number | null {
 
 function cleanMerchant(raw: string): string {
   return raw
-    .replace(/\b(on|via|ref|upi|utr|avl|avail|bal|balance|not\s+you|call|sms|info)\b.*$/i, "")
+    .replace(/\b(on|via|ref|upi|utr|avl|avail|available|bal|balance|not\s+you|call|sms|info|the\s+available)\b.*$/i, "")
     .replace(/[.,;:\s-]+$/, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -52,15 +61,16 @@ function cleanMerchant(raw: string): string {
 
 function extractMerchant(text: string, fallback = "Bank Alert"): string {
   const patterns = [
+    /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
+    /\bInfo\s*:\s*([A-Za-z0-9@._&*' -]{2,50})/i,
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/i,
     /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/i,
-    /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
   ];
   for (const pattern of patterns) {
     const m = text.match(pattern);
     if (m?.[1]) {
       const cleaned = cleanMerchant(m[1]);
-      if (cleaned.length >= 2 && !/^(a\/c|acct|account|card|xx\d+|your\s+a\/c)$/i.test(cleaned)) {
+      if (cleaned.length >= 2 && !/^(a\/c|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|\d{1,2}:\d{2}(?::\d{2})?)$/i.test(cleaned)) {
         return cleaned;
       }
     }
@@ -69,9 +79,14 @@ function extractMerchant(text: string, fallback = "Bank Alert"): string {
 }
 
 function extractDate(text: string, fallbackIso: string): string {
-  const m = text.match(/\b(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[- ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[- ]\d{2,4})\b/i);
-  if (m?.[1]) {
-    const parsed = parseBankDate(m[1]);
+  const dmy = text.match(/\b(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[- ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[- ]\d{2,4})\b/i);
+  if (dmy?.[1]) {
+    const parsed = parseBankDate(dmy[1]);
+    if (parsed) return parsed;
+  }
+  const mdy = text.match(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\s+(\d{1,2}),?\s+(\d{4})\b/i);
+  if (mdy) {
+    const parsed = parseBankDate(`${mdy[2]}-${mdy[1]}-${mdy[3]}`);
     if (parsed) return parsed;
   }
   return fallbackIso;
@@ -81,9 +96,16 @@ export function parseIngestText(
   rawText: string,
   categories: Category[],
   referenceIso = nowIso(),
+  cards: Array<{ last4: string }> = [],
+  corrections: Array<{ merchantKey: string; categoryID: string }> = [],
 ): ParsedIngestPayment | null {
-  const text = rawText.trim();
+  const text = rawText.replace(/\s+/g, " ").trim();
   if (!text) return null;
+  if (/\b(otp|one[\s-]?time[\s-]?password|verification\s+code)\b/i.test(text) && !/\b(debited|credited|spent|used\s+for)\b/i.test(text)) {
+    return null;
+  }
+  const knownCard = (last4: string | null) => (last4 && cards.some((card) => card.last4 === last4) ? last4 : null);
+  const learnedCategoryID = (key: string) => corrections.find((item) => item.merchantKey === key)?.categoryID ?? null;
 
   const catalog = new CategoryCatalog(categories);
   const looksLikeBankSms =
@@ -94,10 +116,14 @@ export function parseIngestText(
     const amountPaise = extractAmountPaise(text);
     if (!amountPaise) return null;
     const transactionType = detectType(text);
-    const paymentMethod = detectMethod(text);
+    const detectedMethod = detectMethod(text);
+    const mentionedLast4 = extractCardLast4(text);
+    const matchedCard = knownCard(mentionedLast4);
+    const paymentMethod: PaymentMethod = matchedCard ? "Credit Card" : detectedMethod;
     const merchant = extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment");
     const transactionDate = extractDate(text, referenceIso);
-    const classified = classifyMerchant(`${merchant} ${text}`, catalog, () => null);
+    const byMerchant = classifyMerchant(merchant, catalog, learnedCategoryID);
+    const classified = byMerchant.isCertain ? byMerchant : classifyMerchant(`${merchant} ${text}`, catalog, learnedCategoryID);
     return {
       amountPaise,
       merchant,
@@ -106,18 +132,29 @@ export function parseIngestText(
       paymentMethod,
       transactionDate,
       notes: text.slice(0, 240),
+      cardLast4: matchedCard ?? (paymentMethod === "Credit Card" || paymentMethod === "Debit Card" ? mentionedLast4 : null),
     };
   }
 
-  const typed = parseTypedPayment(text, referenceIso, catalog);
+  let typedText = text;
+  let typedCard: string | null = null;
+  for (const card of cards) {
+    const mention = new RegExp(`\\s*(?:\\b(?:on|via|with|using)\\s+)?(?:card\\s*)?(?:xx|x{2,}|\\*+)?\\b${card.last4}\\b`, "i");
+    if (!mention.test(text)) continue;
+    const rest = text.replace(mention, " ").replace(/\s+/g, " ").trim();
+    if (/[0-9]/.test(rest)) { typedText = rest; typedCard = card.last4; break; }
+  }
+  const typed = parseTypedPayment(typedText, referenceIso, catalog);
   if (!typed) return null;
+  const reclassified = classifyMerchant(typed.merchant, catalog, learnedCategoryID);
   return {
     amountPaise: typed.amountPaise,
-    merchant: typed.merchant,
-    categoryID: typed.categoryID,
+    merchant: reclassified.fromLearning ? reclassified.merchant : typed.merchant,
+    categoryID: reclassified.fromLearning ? reclassified.categoryID : typed.categoryID,
     transactionType: typed.transactionType,
-    paymentMethod: typed.paymentMethod,
+    paymentMethod: typedCard ? "Credit Card" : typed.paymentMethod,
     transactionDate: typed.transactionDate,
     notes: null,
+    cardLast4: typedCard,
   };
 }

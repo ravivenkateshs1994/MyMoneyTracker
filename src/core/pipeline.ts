@@ -111,6 +111,7 @@ export class IngestionPipeline {
     fields.transactionDate = entry.transactionDate;
     fields.dateIsExplicit = true;
     fields.paymentMethod = entry.paymentMethod;
+    fields.cardLast4 = entry.cardLast4 ?? null;
     fields.status = "posted";
     fields.direction = entry.transactionType === "Income" || entry.transactionType === "Refund" ? "credit" : "debit";
     if (entry.categoryID === CategoryID.cashWithdrawal) fields.isCashWithdrawal = true;
@@ -147,6 +148,7 @@ export class IngestionPipeline {
       paymentMethod?: PaymentMethod;
       transactionDate?: string;
       notes?: string | null;
+      cardLast4?: string | null;
     },
   ): Transaction {
     const txn = this.repository.transaction(id);
@@ -166,6 +168,7 @@ export class IngestionPipeline {
     if (patch.paymentMethod != null) txn.paymentMethod = patch.paymentMethod;
     if (patch.transactionDate != null) txn.transactionDate = patch.transactionDate;
     if (patch.notes !== undefined) txn.notes = patch.notes;
+    if (patch.cardLast4 !== undefined) txn.cardLast4 = patch.cardLast4;
     txn.direction = txn.transactionType === "Income" || txn.transactionType === "Refund" ? "credit" : "debit";
     txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.categoryID);
     this.repository.upsert(txn);

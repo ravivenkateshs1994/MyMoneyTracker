@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { startOfIndiaDay } from "../src/core/calendar";
+import { dayDistance, startOfIndiaDay } from "../src/core/calendar";
 import { CategoryCatalog } from "../src/core/category";
 import { normalizeLedger } from "../src/core/ledger";
+import { merchantKey } from "../src/core/merchant";
 import { IngestionPipeline } from "../src/core/pipeline";
 import {
   InMemoryMerchantCategoryStore,
@@ -247,25 +248,39 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "Invalid ingest token." });
         return true;
       }
-      const body = (await readJsonBody(req)) as { text?: string };
+      const body = (await readJsonBody(req)) as { text?: string; maxAmountRupees?: number };
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text) {
         send(res, 400, { error: "Missing 'text' in request body." });
         return true;
       }
       const state = await readLedger();
-      const parsed = parseIngestText(text, state.categories);
+      const parsed = parseIngestText(text, state.categories, undefined, state.creditCards, state.merchantCorrections);
       if (!parsed) {
         send(res, 422, { error: "Could not parse an amount/payment from the message." });
         return true;
       }
+      if (typeof body.maxAmountRupees === "number" && body.maxAmountRupees > 0 && parsed.amountPaise > body.maxAmountRupees * 100) {
+        send(res, 200, { ok: true, added: false, skipped: true, reason: `Above ₹${body.maxAmountRupees}`, transaction: parsed });
+        return true;
+      }
       const dayKey = startOfIndiaDay(parsed.transactionDate);
-      const duplicate = state.transactions.some(
-        (txn) =>
-          txn.amountPaise === parsed.amountPaise &&
-          txn.merchant.toLowerCase() === parsed.merchant.toLowerCase() &&
-          startOfIndiaDay(txn.transactionDate) === dayKey,
-      );
+      const parsedKey = merchantKey(parsed.merchant);
+      const duplicate = state.transactions.some((txn) => {
+        if (txn.amountPaise !== parsed.amountPaise) return false;
+        const sameDay = startOfIndiaDay(txn.transactionDate) === dayKey;
+        const nearDay = Math.abs(dayDistance(txn.transactionDate, parsed.transactionDate)) <= 1;
+        if (!nearDay) return false;
+        const existingKey = merchantKey(txn.merchant);
+        const merchantMatches =
+          existingKey === parsedKey ||
+          (existingKey.length >= 4 && parsedKey.includes(existingKey)) ||
+          (parsedKey.length >= 4 && existingKey.includes(parsedKey));
+        if (merchantMatches) return true;
+        if (sameDay && parsed.cardLast4 && txn.cardLast4 === parsed.cardLast4) return true;
+        if (sameDay && txn.source === "statement" && txn.paymentMethod === parsed.paymentMethod) return true;
+        return false;
+      });
       if (duplicate) {
         send(res, 200, { ok: true, added: false, duplicate: true, transaction: parsed });
         return true;
@@ -291,6 +306,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         categoryID: parsed.categoryID,
         transactionType: parsed.transactionType,
         paymentMethod: parsed.paymentMethod,
+        cardLast4: parsed.cardLast4,
         transactionDate: parsed.transactionDate,
         notes: parsed.notes,
       });

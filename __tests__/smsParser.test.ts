@@ -1,4 +1,5 @@
-import { CategoryCatalog } from "../src/core/category";
+import { CategoryCatalog, CategoryID } from "../src/core/category";
+import { merchantKey } from "../src/core/merchant";
 import { parseIngestText } from "../server/smsParser";
 
 describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
@@ -37,5 +38,68 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed).not.toBeNull();
     expect(parsed?.amountPaise).toBe(4000);
     expect(parsed?.merchant).toBe("Tea");
+    expect(parsed?.cardLast4).toBeNull();
+  });
+
+  test("links credit card SMS to a saved card by last 4 digits", () => {
+    const sms = "INR 1,450.50 spent on ICICI Bank Credit Card XX3002 on 22-Dec-26 at AMAZON. Avl Lmt INR 98,549.50.";
+    const parsed = parseIngestText(sms, categories, undefined, [{ last4: "2004" }, { last4: "3002" }]);
+    expect(parsed?.paymentMethod).toBe("Credit Card");
+    expect(parsed?.cardLast4).toBe("3002");
+  });
+
+  test("does not treat a bank account number as a card", () => {
+    const sms = "Rs. 450.00 debited from A/c XX3002 on 22-12-26 to VPA swiggy@icici (UPI Ref No 435612345678).";
+    const parsed = parseIngestText(sms, categories, undefined, [{ last4: "3002" }]);
+    expect(parsed?.paymentMethod).toBe("UPI");
+    expect(parsed?.cardLast4).toBeNull();
+  });
+
+  test("quick text can name a card by its last 4 digits", () => {
+    const parsed = parseIngestText("Dinner 1450 on 2004", categories, undefined, [{ last4: "2004" }]);
+    expect(parsed?.amountPaise).toBe(145000);
+    expect(parsed?.paymentMethod).toBe("Credit Card");
+    expect(parsed?.cardLast4).toBe("2004");
+    expect(parsed?.merchant).toBe("Dinner");
+  });
+
+  test("uses a learned merchant category from statement corrections", () => {
+    const corrections = [{ merchantKey: merchantKey("Corner Kirana"), categoryID: CategoryID.groceries }];
+    const sms = "Rs. 500.00 debited from A/c XX1234 on 22-12-26 at Corner Kirana (UPI Ref No 435612345678).";
+    const parsed = parseIngestText(sms, categories, undefined, [], corrections);
+    expect(parsed?.categoryID).toBe(CategoryID.groceries);
+    expect(parsed?.merchant).toContain("Corner Kirana");
+  });
+
+  test("uses a learned merchant category for quick text", () => {
+    const corrections = [{ merchantKey: merchantKey("Corner Kirana"), categoryID: CategoryID.groceries }];
+    const parsed = parseIngestText("Corner Kirana 500", categories, undefined, [], corrections);
+    expect(parsed?.amountPaise).toBe(50000);
+    expect(parsed?.categoryID).toBe(CategoryID.groceries);
+  });
+
+  test("parses ICICI account UPI alert email", () => {
+    const email = `Dear Customer,\n\nYour ICICI Bank Account XX1234 has been debited with INR 250.00 on 23-Dec-26. Info: UPI/P2M/435612345678/SWIGGY. The Available Balance is INR 12,345.67.`;
+    const parsed = parseIngestText(email, categories);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(25000);
+    expect(parsed?.paymentMethod).toBe("UPI");
+    expect(parsed?.merchant).toBe("SWIGGY");
+    expect(parsed?.categoryID).toBe(CategoryID.food);
+  });
+
+  test("parses ICICI credit card alert email with Info and Month Day, Year date", () => {
+    const email = `Dear Customer,\nYour ICICI Bank Credit Card XX3002 has been used for a transaction of INR 1,450.50 on Dec 23, 2026 at 10:15:00. Info: AMAZON PAY INDIA. The Available Credit Limit is INR 6,38,549.50.`;
+    const parsed = parseIngestText(email, categories, undefined, [{ last4: "3002" }]);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(145050);
+    expect(parsed?.paymentMethod).toBe("Credit Card");
+    expect(parsed?.cardLast4).toBe("3002");
+    expect(parsed?.merchant).toBe("AMAZON PAY INDIA");
+  });
+
+  test("ignores OTP emails", () => {
+    const otp = "Dear Customer, 482910 is your One Time Password (OTP) for your ICICI Bank login. Do not share it with anyone.";
+    expect(parseIngestText(otp, categories)).toBeNull();
   });
 });

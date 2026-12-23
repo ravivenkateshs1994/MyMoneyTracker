@@ -102,9 +102,19 @@ export class LedgerSession {
       paymentMethod?: PaymentMethod;
       transactionDate?: string;
       notes?: string | null;
+      cardLast4?: string | null;
     },
   ) {
     return this.pipeline.updateTransaction(id, patch);
+  }
+
+  cardSpendPaise(last4: string, fromMs: number, toMs: number): number {
+    return this.visibleTransactions()
+      .filter((txn) => {
+        const at = Date.parse(txn.transactionDate);
+        return txn.cardLast4 === last4 && txn.flags.countsAsConsumptionExpense && at >= fromMs && at <= toMs;
+      })
+      .reduce((sum, txn) => sum + txn.amountPaise, 0);
   }
 
   deleteTransaction(id: string): void {
