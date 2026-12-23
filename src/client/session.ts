@@ -1,5 +1,6 @@
 import { CategoryCatalog } from "../core/category";
-import { nowIso } from "../core/calendar";
+import { indiaDateString, indiaParts, nowIso } from "../core/calendar";
+import { affectsTotals } from "../core/types";
 import { DEMO_IDS, demoTransactions } from "../core/demo";
 import { newId } from "../core/ids";
 import { addingNewRecords, emptyLedger, normalizeLedger, previewRestore, replacingAll } from "../core/ledger";
@@ -15,6 +16,7 @@ import {
 import type {
   IngestionOutcome,
   CategoryGroup,
+  CreditCardAccount,
   ManualCashEntry,
   ManualEntry,
   PaymentMethod,
@@ -71,6 +73,7 @@ export class LedgerSession {
       lentBorrowed: this.state.lentBorrowed ?? [],
       incomeSources: this.state.incomeSources ?? [],
       trips: this.state.trips ?? [],
+      savingsStartingBalance: this.state.savingsStartingBalance ?? null,
     };
   }
 
@@ -108,13 +111,154 @@ export class LedgerSession {
     return this.pipeline.updateTransaction(id, patch);
   }
 
+  /** Savings-account transactions only (no card spends or card bill payments). */
+  savingsTransactions() {
+    return this.visibleTransactions().filter((txn) => txn.paymentMethod !== "Credit Card" && txn.cardLast4 == null);
+  }
+
+  /** Sets (or clears, with null) the starting balance for the savings account on a specific date (YYYY-MM-DD). */
+  setSavingsStartingBalance(asOfDate: string | null, amountPaise: number | null): void {
+    if (!asOfDate || amountPaise == null) {
+      this.state.savingsStartingBalance = null;
+      return;
+    }
+    this.state.savingsStartingBalance = { asOfDate, amountPaise };
+  }
+
+  /**
+   * Current Savings Bank (SB) balance available:
+   * starting balance on `asOfDate` + net bank cash flow of all confirmed
+   * savings-account transactions on or after `asOfDate`.
+   */
+  savingsBalanceAvailable(): {
+    asOfDate: string;
+    startingBalancePaise: number;
+    movementPaise: number;
+    availablePaise: number;
+  } | null {
+    const start = this.state.savingsStartingBalance;
+    if (!start) return null;
+    const movementPaise = this.savingsTransactions()
+      .filter((txn) => affectsTotals(txn) && indiaDateString(txn.transactionDate) >= start.asOfDate)
+      .reduce((sum, txn) => sum + txn.flags.householdCashFlowPaise, 0);
+    return {
+      asOfDate: start.asOfDate,
+      startingBalancePaise: start.amountPaise,
+      movementPaise,
+      availablePaise: start.amountPaise + movementPaise,
+    };
+  }
+
   cardSpendPaise(last4: string, fromMs: number, toMs: number): number {
-    return this.visibleTransactions()
-      .filter((txn) => {
-        const at = Date.parse(txn.transactionDate);
-        return txn.cardLast4 === last4 && txn.flags.countsAsConsumptionExpense && at >= fromMs && at <= toMs;
-      })
-      .reduce((sum, txn) => sum + txn.amountPaise, 0);
+    return this.cardSummary(last4, fromMs, toMs).balancePaise;
+  }
+
+  cardSummary(last4: string, fromMs: number, toMs: number): { spentPaise: number; paidPaise: number; balancePaise: number } {
+    let spentPaise = 0;
+    let paidPaise = 0;
+    for (const txn of this.visibleTransactions()) {
+      if (txn.cardLast4 !== last4) continue;
+      const at = Date.parse(txn.transactionDate);
+      if (at < fromMs || at > toMs) continue;
+      if (txn.direction === "credit" || txn.transactionType === "Refund" || txn.transactionType === "Income" || txn.flags.isLiabilitySettlement) {
+        paidPaise += txn.amountPaise;
+      } else if (txn.flags.countsAsConsumptionExpense || txn.direction === "debit") {
+        spentPaise += txn.amountPaise;
+      }
+    }
+    return { spentPaise, paidPaise, balancePaise: Math.max(0, spentPaise - paidPaise) };
+  }
+
+  /**
+   * With a statement on file: outstanding = total due − payments since, and
+   * current balance = total due + spends since − payments/credits since.
+   * Without one, everything recorded on the card is netted.
+   */
+  cardStatus(card: CreditCardAccount): CardStatus {
+    const hasStatement = card.statementDate != null && card.statementDuePaise != null;
+    const sinceMs = hasStatement ? Date.parse(card.statementDate as string) + 12 * 3_600_000 : 0;
+    const since = this.cardSummary(card.last4, sinceMs, Number.MAX_SAFE_INTEGER);
+    const due = hasStatement ? (card.statementDuePaise as number) : 0;
+    const currentBalancePaise = Math.max(0, due + since.spentPaise - since.paidPaise);
+    return {
+      hasStatement,
+      statementDuePaise: hasStatement ? due : null,
+      outstandingPaise: hasStatement ? Math.max(0, due - since.paidPaise) : null,
+      currentBalancePaise,
+      availablePaise: Math.max(0, card.limitPaise - currentBalancePaise),
+      spentSincePaise: since.spentPaise,
+      paidSincePaise: since.paidPaise,
+    };
+  }
+
+  recordCardStatement(
+    cardID: string,
+    input: { periodEnd: string; duePaise: number; estimated: boolean; dueDate: string | null },
+  ): void {
+    this.state.creditCards = (this.state.creditCards ?? []).map((card) => {
+      if (card.id !== cardID) return card;
+      if (card.statementDate && Date.parse(card.statementDate) > Date.parse(input.periodEnd)) return card;
+      const billDay = Math.min(28, Math.max(1, indiaParts(input.periodEnd).day));
+      return {
+        ...card,
+        billingDay: billDay,
+        statementDate: input.periodEnd,
+        statementDuePaise: input.duePaise,
+        statementDueEstimated: input.estimated,
+        dueDate: input.dueDate,
+      };
+    });
+  }
+
+  /** Deletes credit card transactions, their pending reviews, and imported card statement balances. */
+  clearCardTransactions(): number {
+    const isCardTxn = (txn: { paymentMethod: PaymentMethod; cardLast4?: string | null }) =>
+      txn.paymentMethod === "Credit Card" || txn.cardLast4 != null;
+    const all = this.repository.all();
+    const removed = all.filter((txn) => !DEMO_IDS.includes(txn.id) && isCardTxn(txn)).length;
+    const keep = all.filter((txn) => !isCardTxn(txn));
+    const keepIds = new Set(keep.map((txn) => txn.id));
+    this.repository.replaceAll(keep);
+    this.reviews.replace(this.reviews.pending().filter((item) => keepIds.has(item.id)));
+    this.state.creditCards = (this.state.creditCards ?? []).map((card) => ({
+      ...card,
+      statementDate: null,
+      statementDuePaise: null,
+      statementDueEstimated: false,
+      dueDate: null,
+    }));
+    return removed;
+  }
+
+  /** Deletes savings/bank account transactions and their pending reviews; credit card data stays. */
+  clearAccountTransactions(): number {
+    const isCardTxn = (txn: { paymentMethod: PaymentMethod; cardLast4?: string | null }) =>
+      txn.paymentMethod === "Credit Card" || txn.cardLast4 != null;
+    const all = this.repository.all();
+    const removed = all.filter((txn) => !DEMO_IDS.includes(txn.id) && !isCardTxn(txn)).length;
+    const keep = all.filter((txn) => isCardTxn(txn));
+    const keepIds = new Set(keep.map((txn) => txn.id));
+    this.repository.replaceAll(keep);
+    this.reviews.replace(this.reviews.pending().filter((item) => keepIds.has(item.id)));
+    this.state.savingsStartingBalance = null;
+    return removed;
+  }
+
+  /** Deletes every transaction and pending review; cards, categories and learned merchants stay. */
+  clearAllTransactions(): number {
+    const count = this.repository.all().filter((txn) => !DEMO_IDS.includes(txn.id)).length;
+    this.repository.replaceAll([]);
+    this.reviews.replace([]);
+    this.state.settings.demoModeEnabled = false;
+    this.state.creditCards = (this.state.creditCards ?? []).map((card) => ({
+      ...card,
+      statementDate: null,
+      statementDuePaise: null,
+      statementDueEstimated: false,
+      dueDate: null,
+    }));
+    this.state.savingsStartingBalance = null;
+    return count;
   }
 
   deleteTransaction(id: string): void {
@@ -257,6 +401,16 @@ export class LedgerSession {
     this.reviews.replace(state.reviewItems ?? []);
     this.pipeline = this.makePipeline();
   }
+}
+
+export interface CardStatus {
+  hasStatement: boolean;
+  statementDuePaise: number | null;
+  outstandingPaise: number | null;
+  currentBalancePaise: number;
+  availablePaise: number;
+  spentSincePaise: number;
+  paidSincePaise: number;
 }
 
 export function newGoalId(): string {

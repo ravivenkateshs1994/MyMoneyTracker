@@ -88,6 +88,20 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.categoryID).toBe(CategoryID.food);
   });
 
+  test("parses ICICI debit card alert email as savings account (Debit Card, no card link)", () => {
+    // Subject is prepended by gmail-ingest.gs; the saved-card list even
+    // contains the same last-4 digits — the debit card subject must still win.
+    const email = `Transaction alert for your ICICI Bank debit card
+Dear Customer,
+Your ICICI Bank Debit Card XX4321 has been used for a transaction of INR 850.00 on Dec 23, 2026 via UPI. Info: AMAZON. The Available Balance is INR 52,150.00.`;
+    const parsed = parseIngestText(email, categories, undefined, [{ last4: "4321" }]);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(85000);
+    expect(parsed?.paymentMethod).toBe("Debit Card");
+    expect(parsed?.cardLast4).toBeNull();
+    expect(parsed?.merchant).toContain("AMAZON");
+  });
+
   test("parses ICICI credit card alert email with Info and Month Day, Year date", () => {
     const email = `Dear Customer,\nYour ICICI Bank Credit Card XX3002 has been used for a transaction of INR 1,450.50 on Dec 23, 2026 at 10:15:00. Info: AMAZON PAY INDIA. The Available Credit Limit is INR 6,38,549.50.`;
     const parsed = parseIngestText(email, categories, undefined, [{ last4: "3002" }]);
@@ -96,6 +110,41 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.paymentMethod).toBe("Credit Card");
     expect(parsed?.cardLast4).toBe("3002");
     expect(parsed?.merchant).toBe("AMAZON PAY INDIA");
+  });
+
+  test("parses ICICI credit card payment received email as a liability settlement, not income", () => {
+    const email = `Payment received on your ICICI Bank Credit Card.
+Dear Customer, Your payment of INR 25,000.00 has been received on your ICICI Bank Credit Card XX3002 on Dec 23, 2026. Thank you.`;
+    const parsed = parseIngestText(email, categories, undefined, [{ last4: "3002" }]);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(2500000);
+    expect(parsed?.transactionType).toBe("Transfer");
+    expect(parsed?.categoryID).toBe(CategoryID.creditCardPayment);
+    expect(parsed?.paymentMethod).toBe("Credit Card");
+    expect(parsed?.cardLast4).toBe("3002");
+    expect(parsed?.merchant).toBe("Credit card payment");
+  });
+
+  test("parses ICICI fund transfer (iMobile) email as a savings account Bank Transfer", () => {
+    const email = `Transaction alert for Fund Transfer on ICICI Bank using iMobile
+Dear Customer, Your ICICI Bank Account XX1234 has been debited with INR 5,000.00 on 23-Dec-2026. Info: IMPS fund transfer to RAHUL SHARMA.`;
+    const parsed = parseIngestText(email, categories);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(500000);
+    expect(parsed?.transactionType).toBe("Expense");
+    expect(parsed?.paymentMethod).toBe("Bank Transfer");
+    expect(parsed?.cardLast4).toBeNull();
+  });
+
+  test("parses NEFT (iMobile) email as a savings account Bank Transfer", () => {
+    const email = `NEFT transaction through ICICI Bank iMobile
+Dear Customer, Your ICICI Bank Account XX1234 has been debited with INR 10,000.00 on 23-Dec-2026 towards RAHUL SHARMA (NEFT). UPI and other payment options are also available in iMobile.`;
+    const parsed = parseIngestText(email, categories);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(1000000);
+    expect(parsed?.transactionType).toBe("Expense");
+    expect(parsed?.paymentMethod).toBe("Bank Transfer");
+    expect(parsed?.cardLast4).toBeNull();
   });
 
   test("ignores OTP emails", () => {

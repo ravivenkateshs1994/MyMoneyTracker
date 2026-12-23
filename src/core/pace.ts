@@ -1,4 +1,5 @@
-import { addDays, indiaDate, indiaParts, startOfIndiaDay, yearMonthContains } from "./calendar";
+import { addDays, indiaDate, indiaParts, salaryCycleContains, startOfIndiaDay, yearMonthContains } from "./calendar";
+import type { SalaryCycle } from "./calendar";
 import type { Transaction, YearMonth } from "./types";
 import { affectsTotals } from "./types";
 
@@ -60,6 +61,69 @@ export function monthPace(
     cumulative,
     daysInMonth,
     todayDay,
+  };
+}
+
+export interface SalaryCyclePace {
+  spentPaise: number;
+  budgetPaise: number | null;
+  projectedPaise: number;
+  dailyAllowancePaise: number | null;
+  remainingDays: number;
+  underBudgetPaise: number | null;
+  /** Cumulative net spend after each day of the cycle, index 0 = start day. */
+  cumulative: number[];
+  daysInCycle: number;
+  /** 1-based day within the cycle for `todayIso`, clamped to the cycle. */
+  todayOffset: number;
+  elapsedDays: number;
+}
+
+export function salaryCyclePace(
+  transactions: Transaction[],
+  cycle: SalaryCycle,
+  todayIso: string,
+  budgetPaise: number | null,
+): SalaryCyclePace {
+  const cumulative = Array.from({ length: cycle.days }, () => 0);
+  let running = 0;
+  for (let offset = 0; offset < cycle.days; offset += 1) {
+    const iso = addDays(cycle.startIso, offset);
+    const dayStart = startOfIndiaDay(iso);
+    const spent = transactions
+      .filter((txn) => affectsTotals(txn) && txn.flags.countsAsConsumptionExpense && startOfIndiaDay(txn.transactionDate) === dayStart)
+      .reduce((sum, txn) => sum + txn.amountPaise, 0);
+    const refunds = transactions
+      .filter((txn) => affectsTotals(txn) && txn.flags.reducesConsumptionExpense && startOfIndiaDay(txn.transactionDate) === dayStart)
+      .reduce((sum, txn) => sum + txn.amountPaise, 0);
+    running += Math.max(0, spent - refunds);
+    cumulative[offset] = running;
+  }
+  const netSpent = transactions
+    .filter((txn) => affectsTotals(txn) && salaryCycleContains(cycle, txn.transactionDate) && txn.flags.countsAsConsumptionExpense)
+    .reduce((sum, txn) => sum + txn.amountPaise, 0)
+    - transactions
+      .filter((txn) => affectsTotals(txn) && salaryCycleContains(cycle, txn.transactionDate) && txn.flags.reducesConsumptionExpense)
+      .reduce((sum, txn) => sum + txn.amountPaise, 0);
+  const net = Math.max(0, netSpent);
+  const rawOffset = Math.round((startOfIndiaDay(todayIso) - startOfIndiaDay(cycle.startIso)) / 86_400_000) + 1;
+  const todayOffset = Math.min(cycle.days, Math.max(1, rawOffset));
+  const elapsed = rawOffset < 1 ? 1 : Math.min(cycle.days, Math.max(1, rawOffset));
+  const projectedPaise = Math.trunc((net * cycle.days) / elapsed);
+  const remainingDays = Math.max(1, cycle.days - todayOffset + 1);
+  const remainingBudget = budgetPaise == null ? null : budgetPaise - net;
+  const dailyAllowancePaise = remainingBudget == null ? null : Math.trunc(Math.max(0, remainingBudget) / remainingDays);
+  return {
+    spentPaise: net,
+    budgetPaise,
+    projectedPaise,
+    dailyAllowancePaise,
+    remainingDays,
+    underBudgetPaise: budgetPaise == null ? null : budgetPaise - projectedPaise,
+    cumulative,
+    daysInCycle: cycle.days,
+    todayOffset,
+    elapsedDays: elapsed,
   };
 }
 

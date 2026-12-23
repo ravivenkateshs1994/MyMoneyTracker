@@ -13,7 +13,7 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["jest", "vite/client", "node"]
+    "types": ["jest", "node"]
   },
   "include": ["web", "server", "api", "src", "__tests__"],
   "exclude": ["node_modules", "dist"]

@@ -11,7 +11,7 @@ npm run dev
 
 The path `f:\LEARNING SPACE\Projects\MyMoneyTracker` contains a space. Quote it.
 
-`npm run dev` starts the local API on `127.0.0.1:8787` and the React app on `http://127.0.0.1:5173`.
+`npm run dev` starts the local API and serves the React app from the same server on `http://127.0.0.1:8787` (esbuild watches `web/` and rebuilds into `dist/`; refresh the browser after edits).
 
 `npm test` runs Jest against the TypeScript engine. It does not publish the app.
 

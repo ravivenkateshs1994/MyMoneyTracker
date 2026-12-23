@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, addMonths, formatIndiaDate, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
+import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
 import { parseBankDate } from "../src/core/dateParser";
@@ -11,7 +11,7 @@ import { parseTypedPayment } from "../src/core/typedEntry";
 import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
 import { methodSpend, weeklyWrap } from "../src/core/wrap";
 import { exportTransactionsCSV, readyRowNumbers } from "../src/data/csv";
-import { commitStatementFile, previewStatementFile } from "../src/data/statements";
+import { commitStatementFile, detectCardStatementInfo, previewStatementFile, type CardStatementInfo } from "../src/data/statements";
 import type { StatementPreview } from "../src/core/types";
 import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
@@ -44,9 +44,31 @@ import {
   XIcon,
 } from "./icons";
 
-type Tab = "home" | "payments" | "insights" | "split" | "plan";
-type PlanPage = "hub" | "budget" | "cards" | "income" | "days" | "methods" | "goals" | "import" | "settings";
+type Tab = "home" | "payments" | "cards" | "insights" | "plan";
+type PlanPage = "hub" | "budget" | "income" | "goals" | "import" | "settings";
 type PayFilter = "all" | "spent" | "received";
+
+const PLAN_SUBPAGES = new Set<PlanPage>(["budget", "income", "goals", "import", "settings"]);
+
+function routeFromPath(pathname: string): { tab: Tab; planPage: PlanPage } {
+  const parts = pathname.replace(/^\/+|\/+$/g, "").toLowerCase().split("/").filter(Boolean);
+  const head = parts[0] ?? "";
+  if (head === "savings" || head === "payments") return { tab: "payments", planPage: "hub" };
+  if (head === "cards") return { tab: "cards", planPage: "hub" };
+  if (head === "insights") return { tab: "insights", planPage: "hub" };
+  if (head === "manage" || head === "plan") {
+    const sub = parts[1] as PlanPage | undefined;
+    return { tab: "plan", planPage: sub && PLAN_SUBPAGES.has(sub) ? sub : "hub" };
+  }
+  return { tab: "home", planPage: "hub" };
+}
+
+function pathForRoute(tab: Tab, planPage: PlanPage = "hub"): string {
+  if (tab === "home") return "/";
+  if (tab === "payments") return "/savings";
+  if (tab === "plan") return planPage === "hub" ? "/manage" : `/manage/${planPage}`;
+  return `/${tab}`;
+}
 
 const WEEK = ["M", "T", "W", "T", "F", "S", "S"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -83,10 +105,10 @@ export default function App() {
   }, [unlocked]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
-  if (!ready) return <Gate><p>Opening the ledger</p></Gate>;
+  if (!ready) return <LedgerSkeleton label="Checking session" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => setUnlocked(true)} />;
-  if (!session) return <Gate><p>Opening the ledger</p></Gate>;
+  if (!session) return <LedgerSkeleton label="Syncing your ledger" />;
   if (!session.state.settings.onboardingComplete) {
     return (
       <Onboarding
@@ -113,6 +135,342 @@ function BrandMark() {
       <span className="mark">MM</span>
       <div className="brand-name">MyMoneyTracker</div>
     </div>
+  );
+}
+
+const NAV_ITEMS: Array<[Tab, string, string, React.ReactNode]> = [
+  ["home", "Home", "Home", <HomeIcon size={16} key="home" />],
+  ["payments", "Savings Account", "Savings", <ReceiptIcon size={16} key="payments" />],
+  ["cards", "Cards", "Cards", <CardIcon size={16} key="cards" />],
+  ["insights", "Insights", "Insights", <ChartIcon size={16} key="insights" />],
+  ["plan", "Manage", "Manage", <CompassIcon size={16} key="plan" />],
+];
+
+function LedgerSkeleton({ label }: { label: string }) {
+  const route = routeFromPath(window.location.pathname);
+  return (
+    <div className="skel-page" role="status" aria-live="polite" aria-label={label}>
+      <div className="topline">
+        <nav className="brandbar" aria-label="Main navigation">
+          <BrandMark />
+          <div className="tabs">
+            {NAV_ITEMS.map(([id, text, , icon]) => (
+              <button key={id} type="button" className={`tab ${route.tab === id ? "active" : ""}`} disabled>
+                {icon}
+                <span>{text}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="mobile-wrap-btn" aria-label="Weekly wrap" disabled>
+            <SparklesIcon size={16} />
+          </button>
+        </nav>
+      </div>
+
+      <div className="shell" aria-hidden="true">
+        {route.tab === "home" ? <HomeSkeleton /> : null}
+        {route.tab === "payments" ? <SavingsSkeleton /> : null}
+        {route.tab === "cards" ? <CardsSkeleton /> : null}
+        {route.tab === "insights" ? <InsightsSkeleton /> : null}
+        {route.tab === "plan" ? <PlanSkeleton /> : null}
+      </div>
+      <nav className="mobile-nav" aria-label="Mobile navigation">
+        {NAV_ITEMS.map(([id, , shortLabel, icon]) => (
+          <button key={id} type="button" className={route.tab === id ? "active" : ""} disabled>
+            {icon}
+            <span>{shortLabel}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function SkLine({ w, h = 14, dark = false, style }: { w: number | string; h?: number; dark?: boolean; style?: React.CSSProperties }) {
+  return <span className={`skel skel-line ${dark ? "dark" : ""}`} style={{ width: w, height: h, ...style }} />;
+}
+
+function SkHead({ eyebrow = 130, title = 210, right }: { eyebrow?: number; title?: number; right?: React.ReactNode }) {
+  return (
+    <div className="skel-head">
+      <div>
+        <SkLine w={eyebrow} h={11} style={{ marginBottom: 10 }} />
+        <SkLine w={title} h={30} />
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function SkMonthNav() {
+  return <span className="skel skel-pill" style={{ width: 150, height: 36 }} />;
+}
+
+function SkTxnRows({ count = 4 }: { count?: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, row) => (
+        <div key={row} className="skel-txn">
+          <span className="skel skel-avatar" />
+          <span className="skel-txn-text">
+            <SkLine w={`${50 + (row % 3) * 14}%`} />
+            <SkLine w="34%" h={11} />
+          </span>
+          <SkLine w={64 + (row % 2) * 12} h={15} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function SkDayGroup({ rows }: { rows: number }) {
+  return (
+    <div className="card skel-list">
+      <SkLine w={96} h={12} style={{ marginBottom: 14 }} />
+      <SkTxnRows count={rows} />
+    </div>
+  );
+}
+
+function SkPills({ widths }: { widths: number[] }) {
+  return (
+    <div className="skel-pills">
+      {widths.map((w, i) => <span key={i} className="skel skel-pill" style={{ width: w, height: 30 }} />)}
+    </div>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <>
+      <div className="skel-row-between" style={{ marginBottom: 14 }}>
+        <SkLine w={180} h={22} />
+        <div className="skel-row-between" style={{ gap: 8 }}>
+          <span className="skel skel-circle" style={{ width: 36, height: 36 }} />
+          <span className="skel skel-pill" style={{ width: 110, height: 36 }} />
+        </div>
+      </div>
+      <SkLine w={140} h={11} style={{ marginBottom: 14 }} />
+      <div className="skel-grid">
+        <div className="skel-col">
+          <div className="skel-week">
+            {Array.from({ length: 7 }, (_, i) => (
+              <div key={i} className="skel-week-day">
+                <SkLine w={10} h={9} />
+                <span className={`skel skel-circle ${i === 6 ? "focus" : ""}`} style={{ width: 38, height: 38 }} />
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "grid", gap: 10, margin: "8px 0 4px" }}>
+            <SkLine w={160} h={30} />
+            <SkLine w={230} h={42} />
+          </div>
+          <SkLine w={200} h={13} />
+          <div className="skel skel-bar" />
+          <span className="skel skel-pill" style={{ width: 170, height: 34 }} />
+          <div className="card">
+            <SkLine w={100} h={16} style={{ marginBottom: 14 }} />
+            <div className="skel-inset"><SkLine w="52%" /><SkLine w={44} h={26} /></div>
+            <div className="skel-inset"><SkLine w="60%" /><SkLine w={44} h={26} /></div>
+          </div>
+        </div>
+        <div className="skel-col">
+          <SkPills widths={[52, 70, 92]} />
+          <SkDayGroup rows={3} />
+          <SkDayGroup rows={4} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function SavingsSkeleton() {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Every rupee in and out</p>
+          <h1>Savings Account</h1>
+        </div>
+        <SkMonthNav />
+      </div>
+      <div className="skel-grid filters">
+        <div className="skel-col">
+          <span className="skel skel-search" />
+          <SkPills widths={[44, 56, 96, 82, 74, 56, 62]} />
+          <SkPills widths={[92, 52, 92, 56, 100]} />
+          <SkLine w="70%" h={13} />
+        </div>
+        <div className="skel-col">
+          <SkDayGroup rows={3} />
+          <SkDayGroup rows={4} />
+          <SkDayGroup rows={2} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function SkCreditCard({ theme }: { theme: number }) {
+  return (
+    <div className={`skel-cc theme-${theme}`}>
+      <div className="skel-row-between">
+        <SkLine w={120} h={13} dark />
+        <span className="skel-chip" />
+      </div>
+      <SkLine w={170} h={15} dark style={{ marginTop: 22 }} />
+      <div className="skel-row-between" style={{ marginTop: 22 }}>
+        <div style={{ display: "grid", gap: 6 }}>
+          <SkLine w={86} h={10} dark />
+          <SkLine w={104} h={20} dark />
+        </div>
+        <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
+          <SkLine w={58} h={10} dark />
+          <SkLine w={72} h={20} dark />
+        </div>
+      </div>
+      <div className="skel skel-bar dark" style={{ marginTop: 16 }} />
+      <div className="skel-row-between" style={{ marginTop: 10 }}>
+        <SkLine w={90} h={10} dark />
+        <SkLine w={110} h={10} dark />
+      </div>
+    </div>
+  );
+}
+
+function CardsSkeleton() {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Credit limits, billing cycles &amp; dues</p>
+          <h1>Cards</h1>
+        </div>
+      </div>
+      <div className="card">
+        <SkLine w="62%" h={12} />
+        <div className="skel-tiles">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="skel-tile">
+              <SkLine w={80} h={10} />
+              <SkLine w={100} h={18} />
+            </div>
+          ))}
+        </div>
+        <div className="skel-cc-grid">
+          <SkCreditCard theme={0} />
+          <SkCreditCard theme={1} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function InsightsSkeleton() {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Savings account breakdown</p>
+          <h1>Insights</h1>
+        </div>
+        <SkMonthNav />
+      </div>
+      <div className="skel-grid">
+        <div className="skel-col">
+          <div className="skel-row-between" style={{ justifyContent: "flex-start", gap: 10 }}>
+            <div className="card skel-stat"><SkLine w={64} h={22} /><SkLine w={54} h={11} /></div>
+            <div className="card skel-stat"><SkLine w={64} h={22} /><SkLine w={54} h={11} /></div>
+          </div>
+          <SkLine w="82%" h={24} />
+          <SkLine w={190} h={13} />
+          <div className="card skel-chart">
+            <svg viewBox="0 0 320 140" preserveAspectRatio="none">
+              <line x1="0" y1="42" x2="320" y2="42" className="skel-chart-budget" />
+              <polyline className="skel-chart-line" points="0,130 40,122 80,112 120,104 160,86 200,72" />
+              <line x1="200" y1="72" x2="320" y2="30" className="skel-chart-proj" />
+            </svg>
+          </div>
+          <div className="skel-row-between"><SkLine w={44} h={10} /><SkLine w={44} h={10} /><SkLine w={44} h={10} /></div>
+        </div>
+        <div className="skel-col">
+          <div className="card">
+            <div className="skel-row-between" style={{ marginBottom: 16 }}><SkLine w={100} h={16} /><SkLine w={64} h={11} /></div>
+            <div className="skel-tiles two">
+              <div className="skel-tile"><SkLine w={60} h={11} /><SkLine w={96} h={18} /></div>
+              <div className="skel-tile"><SkLine w={60} h={11} /><SkLine w={96} h={18} /></div>
+            </div>
+            {[46, 58, 38, 52].map((w, i) => (
+              <div key={i} className="skel-row-between" style={{ marginTop: 12 }}>
+                <SkLine w={`${w}%`} h={13} />
+                <SkLine w={62} h={13} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function SplitSkeleton() {
+  return (
+    <>
+      <SkHead eyebrow={150} title={100} />
+      <SkPills widths={[96, 80]} />
+      <div className="skel-grid">
+        <div className="skel-col">
+          <div className="card">
+            <SkLine w={140} h={16} style={{ marginBottom: 12 }} />
+            <SkLine w="46%" h={26} style={{ marginBottom: 14 }} />
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="skel-row-between" style={{ marginTop: 10 }}>
+                <div className="skel-row-between" style={{ gap: 10 }}>
+                  <span className="skel skel-circle" style={{ width: 30, height: 30 }} />
+                  <SkLine w={90} h={13} />
+                </div>
+                <SkLine w={70} h={13} />
+              </div>
+            ))}
+          </div>
+          <div className="card">
+            <SkLine w={120} h={16} style={{ marginBottom: 14 }} />
+            <span className="skel skel-search" style={{ marginBottom: 10 }} />
+            <span className="skel skel-search" style={{ marginBottom: 10 }} />
+            <span className="skel skel-pill" style={{ width: 130, height: 38 }} />
+          </div>
+        </div>
+        <div className="skel-col">
+          <div className="card skel-list">
+            <SkLine w={110} h={14} style={{ marginBottom: 14 }} />
+            <SkTxnRows count={4} />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PlanSkeleton() {
+  return (
+    <>
+      <p className="eyebrow">Budgets, income, and backups</p>
+      <h1>Manage</h1>
+      <div className="card skel-plan">
+        {[44, 52, 40, 58, 48, 62, 50].map((w, i) => (
+          <div key={i} className="skel-plan-row">
+            <div className="skel-row-between" style={{ gap: 12 }}>
+              <span className="skel skel-avatar" style={{ width: 32, height: 32, borderRadius: 10 }} />
+              <SkLine w={`${w * 3}px`} h={14} />
+            </div>
+            <div className="skel-row-between" style={{ gap: 10 }}>
+              <SkLine w={70} h={12} />
+              <SkLine w={8} h={12} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -248,13 +606,33 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
 }
 
 function Shell({ session, username, tick, refresh, onReload, onLock }: { session: LedgerSession; username: string | null; tick: number; refresh: () => void; onReload: () => Promise<void>; onLock: () => Promise<void> }) {
-  const [tab, setTab] = useState<Tab>("home");
+  const initial = routeFromPath(window.location.pathname);
+  const [tab, setTab] = useState<Tab>(initial.tab);
   const [adding, setAdding] = useState(false);
-  const [planPage, setPlanPage] = useState<PlanPage>("hub");
+  const [planPage, setPlanPage] = useState<PlanPage>(initial.planPage);
   const [wrapOpen, setWrapOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   void tick;
+
+  const navigate = (nextTab: Tab, nextPlanPage: PlanPage = "hub") => {
+    setTab(nextTab);
+    setPlanPage(nextPlanPage);
+    const nextPath = pathForRoute(nextTab, nextPlanPage);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, "", nextPath);
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = routeFromPath(window.location.pathname);
+      setTab(next.tab);
+      setPlanPage(next.planPage);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -282,7 +660,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
         setAdding(true);
       } else if (event.key === "/") {
         event.preventDefault();
-        setTab("payments");
+        navigate("payments");
         setSearchFocusTick((n) => n + 1);
       }
     };
@@ -290,12 +668,12 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const navItems: Array<[Tab, string, React.ReactNode]> = [
-    ["home", "Home", <HomeIcon size={16} key="home" />],
-    ["payments", "Payments", <ReceiptIcon size={16} key="payments" />],
-    ["insights", "Insights", <ChartIcon size={16} key="insights" />],
-    ["split", "Split", <UsersIcon size={16} key="split" />],
-    ["plan", "Plan", <CompassIcon size={16} key="plan" />],
+  const navItems: Array<[Tab, string, string, React.ReactNode]> = [
+    ["home", "Home", "Home", <HomeIcon size={16} key="home" />],
+    ["payments", "Savings Account", "Savings", <ReceiptIcon size={16} key="payments" />],
+    ["cards", "Cards", "Cards", <CardIcon size={16} key="cards" />],
+    ["insights", "Insights", "Insights", <ChartIcon size={16} key="insights" />],
+    ["plan", "Manage", "Manage", <CompassIcon size={16} key="plan" />],
   ];
 
   return (
@@ -304,8 +682,8 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
         <nav className="brandbar" aria-label="Main navigation">
           <BrandMark />
           <div className="tabs">
-            {navItems.map(([id, label, icon]) => (
-              <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => { setTab(id); if (id === "plan") setPlanPage("hub"); }}>
+            {navItems.map(([id, label, , icon]) => (
+              <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => navigate(id, "hub")}>
                 {icon}
                 <span>{label}</span>
               </button>
@@ -330,7 +708,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             onReload={onReload}
             onNotify={notify}
             onAdd={() => setAdding(true)}
-            onOpenPlan={(page) => { setPlanPage(page); setTab("plan"); }}
+            onOpenPlan={(page) => navigate("plan", page)}
             onWrap={() => setWrapOpen(true)}
           />
         ) : null}
@@ -343,15 +721,15 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             searchFocusTick={searchFocusTick}
           />
         ) : null}
+        {tab === "cards" ? <CardsScreen session={session} refresh={refresh} /> : null}
         {tab === "insights" ? <InsightsScreen session={session} /> : null}
-        {tab === "split" ? <SplitScreen session={session} refresh={refresh} /> : null}
-        {tab === "plan" ? <PlanScreen session={session} refresh={refresh} page={planPage} setPage={setPlanPage} onLock={onLock} /> : null}
+        {tab === "plan" ? <PlanScreen session={session} refresh={refresh} page={planPage} setPage={(next) => navigate("plan", next)} onLock={onLock} /> : null}
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {navItems.map(([id, label, icon]) => (
-          <button key={id} className={tab === id ? "active" : ""} onClick={() => { setTab(id); if (id === "plan") setPlanPage("hub"); }}>
+        {navItems.map(([id, , shortLabel, icon]) => (
+          <button key={id} className={tab === id ? "active" : ""} onClick={() => navigate(id, "hub")}>
             {icon}
-            <span>{label}</span>
+            <span>{shortLabel}</span>
           </button>
         ))}
       </nav>
@@ -424,6 +802,14 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
   const pace = monthPace(session.visibleTransactions(), month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
   const daySpend = spentOnDay(session.visibleTransactions(), focusIso);
+  const sbBalance = session.savingsBalanceAvailable();
+  const incomeLeftPaise = figures.incomePaise - figures.consumptionExpensePaise;
+  const incomeDailyAllowancePaise = figures.incomePaise > 0
+    ? Math.trunc(Math.max(0, incomeLeftPaise) / Math.max(1, pace.remainingDays))
+    : null;
+  const budgetCrossedByPaise = budget?.overallLimitPaise != null && figures.consumptionExpensePaise > budget.overallLimitPaise
+    ? figures.consumptionExpensePaise - budget.overallLimitPaise
+    : null;
   const [filter, setFilter] = useState<PayFilter>("all");
   const weekday = WEEKDAYS[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
   const visible = transactions
@@ -490,28 +876,40 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
         <button className="iconbtn" type="button" aria-label="Newer week" disabled={weekShift >= 0} onClick={() => setWeekShift((value) => Math.min(0, value + 1))}><ChevronRightIcon size={18} /></button>
       </div>
       <div className="hero">You spent<br /><em>{displayPaise(daySpend)}</em> {viewingToday ? "today." : `on ${parts.day} ${MONTHS[parts.month - 1]}.`}</div>
+      {sbBalance ? <p>SB balance available · <strong>{displayPaise(sbBalance.availablePaise)}</strong></p> : null}
       <p>{MONTHS[month.month - 1]} · {displayPaise(figures.consumptionExpensePaise)}{budget?.overallLimitPaise ? ` of ${displayPaise(budget.overallLimitPaise)}` : ""}</p>
       <div className={`bar ${budget?.overallLimitPaise && figures.consumptionExpensePaise > budget.overallLimitPaise ? "over" : ""}`}>
         <span style={{ width: `${Math.min(100, budget?.overallLimitPaise ? Math.trunc((figures.consumptionExpensePaise * 100) / budget.overallLimitPaise) : 0)}%` }} />
       </div>
-      {pace.dailyAllowancePaise != null && budget?.overallLimitPaise ? (
+      {budget?.overallLimitPaise && pace.dailyAllowancePaise != null && budgetCrossedByPaise == null ? (
         <p className="green">{displayPaise(pace.dailyAllowancePaise)} a day keeps you under {displayPaise(budget.overallLimitPaise)} till {pace.daysInMonth} {MONTHS[month.month - 1].slice(0, 3)}.</p>
+      ) : figures.incomePaise > 0 && incomeLeftPaise > 0 ? (
+        <p className="green">{displayPaise(incomeDailyAllowancePaise ?? 0)} a day keeps you within this month's income till {pace.daysInMonth} {MONTHS[month.month - 1].slice(0, 3)}.{budgetCrossedByPaise != null ? ` Budget ${displayPaise(budget?.overallLimitPaise ?? 0)} already crossed by ${displayPaise(budgetCrossedByPaise)}.` : ""}</p>
+      ) : figures.incomePaise > 0 && incomeLeftPaise < 0 ? (
+        <p className="warn">You've spent {displayPaise(-incomeLeftPaise)} more than this month's income of {displayPaise(figures.incomePaise)}.</p>
+      ) : budgetCrossedByPaise != null ? (
+        <p className="warn">You've crossed your {displayPaise(budget?.overallLimitPaise ?? 0)} budget by {displayPaise(budgetCrossedByPaise)} this month.</p>
       ) : (
         <button className="ghost" onClick={() => onOpenPlan("budget")}>Set a monthly budget</button>
       )}
-      {figures.incomePaise > 0 ? <p className="green">{displayPaise(figures.incomePaise)} came in this month.</p> : null}
+      {figures.incomePaise > 0 ? (
+        <p className="green">
+          {displayPaise(figures.incomePaise)} came in · {displayPaise(figures.consumptionExpensePaise)} spent ·{" "}
+          {incomeLeftPaise >= 0 ? `${displayPaise(incomeLeftPaise)} left this month.` : `${displayPaise(-incomeLeftPaise)} over income this month.`}
+        </p>
+      ) : null}
       <div className="card sage">
         <h2>This week</h2>
         {food ? (
           <div className="inset split">
             <span>Food {displayPaise(food.paise)} this month</span>
-            <button className="ghost" onClick={() => onOpenPlan("days")}>See</button>
+            <button className="ghost" onClick={onWrap}>See</button>
           </div>
         ) : null}
         {visible.length > 0 ? (
           <div className="inset split">
             <span>This week spent {displayPaise(weeklyWrap(session.visibleTransactions(), focusIso).spentPaise)}</span>
-            <button className="ghost" onClick={() => onOpenPlan("days")}>See</button>
+            <button className="ghost" onClick={onWrap}>See</button>
           </div>
         ) : <p>Add a payment to see this week.</p>}
       </div>
@@ -541,6 +939,28 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   );
 }
 
+function defaultStartingDate(): string {
+  const parts = indiaParts(nowIso());
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-28`;
+}
+
+function SavingsBalanceCard({ session }: { session: LedgerSession }) {
+  const bal = session.savingsBalanceAvailable();
+  if (!bal) return null;
+  return (
+    <div className="card savings-balance-card">
+      <div className="split">
+        <h2>SB balance available</h2>
+        <strong className="sb-available-amt">{displayPaise(bal.availablePaise)}</strong>
+      </div>
+      <div className="grid savings-balance-stats">
+        <div><p>Starting balance ({formatYmdLabel(bal.asOfDate)})</p><strong>{displayPaise(bal.startingBalancePaise)}</strong></div>
+        <div><p>Net movement since</p><strong>{bal.movementPaise >= 0 ? "+" : ""}{displayPaise(bal.movementPaise)}</strong></div>
+      </div>
+    </div>
+  );
+}
+
 function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: { session: LedgerSession; refresh: () => void; onNotify: (msg: string) => void; onAdd: () => void; searchFocusTick: number }) {
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
@@ -555,8 +975,9 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
 
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
   const chips = ["All", "Rent", "Investments", "EMI/Bill", "Grocery", "Food", "Travel"];
-  const methodChips = ["All", "UPI", "Credit Card", "Debit Card", "Cash", "Net Banking"];
+  const methodChips = ["All", "UPI", "Debit Card", "Cash", "Net Banking"];
   const rows = session.visibleTransactions()
+    .filter((txn) => txn.paymentMethod !== "Credit Card")
     .filter((txn) => yearMonthContains(month, txn.transactionDate))
     .filter((txn) => `${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}`.toLowerCase().includes(query.toLowerCase()) || displayPaise(txn.amountPaise).includes(query))
     .filter((txn) => {
@@ -574,11 +995,12 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
   const hasFilters = Boolean(query.trim()) || chip !== "All" || method !== "All";
   return (
     <>
-      <p className="eyebrow">Every payment, one list</p>
+      <p className="eyebrow">Bank account transactions</p>
       <div className="split page-head">
-        <h1>Payments</h1>
+        <h1>Savings Account</h1>
         <MonthNav offset={offset} setOffset={setOffset} />
       </div>
+      <SavingsBalanceCard session={session} />
       <div className="screen-grid payments-grid">
       <aside className="col-filters">
       <div className="searchbox">
@@ -597,18 +1019,6 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
       </div>
       <div className="wrap">{chips.map((item) => <button key={item} className={`pill ${chip === item ? "active" : ""}`} onClick={() => setChip(item)}>{item}</button>)}</div>
       <div className="wrap" style={{ marginTop: 6 }}>{methodChips.map((item) => <button key={item} className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>)}</div>
-      {session.state.creditCards.length > 0 ? (
-        <div className="wrap" style={{ marginTop: 6 }}>
-          {session.state.creditCards.map((card) => {
-            const value = `card:${card.last4}`;
-            return (
-              <button key={card.id} className={`pill card-pill ${method === value ? "active" : ""}`} onClick={() => setMethod(method === value ? "All" : value)}>
-                <CardIcon size={12} /> {card.name} ··{card.last4}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
       <div className="filter-summary">
         <span>{rows.length} payment{rows.length === 1 ? "" : "s"} · Spent {displayPaise(totalSpent)}</span>
         {hasFilters ? (
@@ -641,13 +1051,17 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
 function InsightsScreen({ session }: { session: LedgerSession }) {
   const [offset, setOffset] = useState(0);
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
-  const figures = summarizeMonth(session.visibleTransactions(), month);
+  // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
+  const savingsTransactions = session.visibleTransactions().filter(
+    (txn) => txn.paymentMethod !== "Credit Card" && txn.cardLast4 == null,
+  );
+  const figures = summarizeMonth(savingsTransactions, month);
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
-  const pace = monthPace(session.visibleTransactions(), month, nowIso(), budget?.overallLimitPaise ?? null);
-  const totals = categoryTotals(session.visibleTransactions(), month);
-  const wrap = weeklyWrap(session.visibleTransactions(), nowIso());
+  const pace = monthPace(savingsTransactions, month, nowIso(), budget?.overallLimitPaise ?? null);
+  const totals = categoryTotals(savingsTransactions, month);
+  const wrap = weeklyWrap(savingsTransactions, nowIso());
   const previous = addMonths(month, -1);
-  const previousFigures = previous ? summarizeMonth(session.visibleTransactions(), previous) : null;
+  const previousFigures = previous ? summarizeMonth(savingsTransactions, previous) : null;
   const max = Math.max(pace.projectedPaise, budget?.overallLimitPaise ?? 0, ...pace.cumulative, 1);
   const points = pace.cumulative.map((value, index) => {
     const x = (index / Math.max(1, pace.daysInMonth - 1)) * 320;
@@ -656,9 +1070,10 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
   }).join(" ");
   const projectedY = 140 - (pace.projectedPaise / max) * 120;
   const budgetY = budget?.overallLimitPaise ? 140 - (budget.overallLimitPaise / max) * 120 : null;
+  const sbBalance = session.savingsBalanceAvailable();
   return (
     <>
-      <p className="eyebrow">Pace, not just a score</p>
+      <p className="eyebrow">Savings account pace, not just a score</p>
       <div className="split page-head">
         <h1>Insights</h1>
         <MonthNav offset={offset} setOffset={setOffset} />
@@ -670,7 +1085,7 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
         <div className="card peri" style={{ minWidth: 96 }}><strong>{compact(previousFigures?.consumptionExpensePaise ?? 0)}</strong><p>{previous ? MONTHS[previous.month - 1] : "Previous"}</p></div>
       </div>
       <h2>At this pace, {MONTHS[month.month - 1]} ends near {displayPaise(pace.projectedPaise)}.</h2>
-      {budget?.overallLimitPaise ? <p>Budget {displayPaise(budget.overallLimitPaise)}</p> : <p>Set a budget in Plan to compare pace.</p>}
+      {budget?.overallLimitPaise ? <p>Budget {displayPaise(budget.overallLimitPaise)}</p> : <p>Set a budget in Manage to compare pace.</p>}
       <svg className="chart" viewBox="0 0 320 160">
         {budgetY != null ? <line x1="0" y1={budgetY} x2="320" y2={budgetY} stroke="#cbc7bc" strokeDasharray="4 4" /> : null}
         <polyline fill="none" stroke="#1b543f" strokeWidth="3" points={points} />
@@ -689,6 +1104,7 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
         <div className="grid">
           <div><p>Came in</p><strong>{displayPaise(figures.incomePaise)}</strong></div>
           <div><p>Went out</p><strong>{displayPaise(figures.consumptionExpensePaise)}</strong></div>
+          {sbBalance ? <div><p>SB balance available</p><strong>{displayPaise(sbBalance.availablePaise)}</strong></div> : null}
         </div>
         {totals.map((item) => (
           <div key={item.categoryID} className="split" style={{ marginTop: 8 }}>
@@ -832,12 +1248,9 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   if (page !== "hub") {
     return (
       <>
-        <button className="ghost back-link" onClick={() => setPage("hub")}>‹ Plan</button>
+        <button className="ghost back-link" onClick={() => setPage("hub")}>‹ Manage</button>
         {page === "budget" ? <BudgetForm session={session} refresh={refresh} /> : null}
-        {page === "cards" ? <CardsForm session={session} refresh={refresh} /> : null}
         {page === "income" ? <IncomeForm session={session} refresh={refresh} /> : null}
-        {page === "days" ? <SpendByDay session={session} /> : null}
-        {page === "methods" ? <SpendByMethod session={session} /> : null}
         {page === "goals" ? <GoalsForm session={session} refresh={refresh} /> : null}
         {page === "import" ? <ImportForm session={session} refresh={refresh} /> : null}
         {page === "settings" ? <SettingsForm session={session} refresh={refresh} onLock={onLock} onImport={() => setPage("import")} /> : null}
@@ -847,8 +1260,8 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
   return (
     <>
-      <p className="eyebrow">Budgets, cards, and backups</p>
-      <h1>Plan</h1>
+      <p className="eyebrow">Budgets, income, and backups</p>
+      <h1>Manage</h1>
       <h2>Saving for</h2>
       <button className="card listrow" onClick={() => setPage("goals")}>
         <div>
@@ -859,12 +1272,9 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
       </button>
       <h2>Manage your money</h2>
       <div className="card plan-grid">
-        <PlanRow icon={<WalletIcon size={16} />} label="Monthly budget" value={session.state.budgets.find((item) => item.month.month === month.month)?.overallLimitPaise ?? undefined} onClick={() => setPage("budget")} />
-        <PlanRow icon={<CardIcon size={16} />} label="Credit cards" valueLabel={session.state.creditCards.length ? `${session.state.creditCards.length} cards` : "Add a card"} onClick={() => setPage("cards")} />
+        <PlanRow icon={<WalletIcon size={16} />} label="Monthly budget" value={session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month)?.overallLimitPaise ?? undefined} onClick={() => setPage("budget")} />
         <PlanRow icon={<ArrowDownLeftIcon size={16} />} label="Income sources" valueLabel={income ? `${displayPaise(income)} a month` : "None yet"} onClick={() => setPage("income")} />
-        <PlanRow icon={<ChartIcon size={16} />} label="Spending by day" onClick={() => setPage("days")} />
-        <PlanRow icon={<CardIcon size={16} />} label="Spending by card" onClick={() => setPage("methods")} />
-        <PlanRow icon={<UploadIcon size={16} />} label="Import statement" valueLabel="CSV, Excel, PDF" onClick={() => setPage("import")} />
+        <PlanRow icon={<UploadIcon size={16} />} label="Import bank statement" valueLabel="CSV, Excel, PDF" onClick={() => setPage("import")} />
         <PlanRow icon={<SlidersIcon size={16} />} label="Settings" onClick={() => setPage("settings")} />
       </div>
     </>
@@ -888,6 +1298,7 @@ function PlanRow({ icon, label, value, valueLabel, onClick }: { icon?: React.Rea
 
 function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refresh: () => void; onClose: () => void }) {
   const [mode, setMode] = useState<"quick" | "manual" | "import">("quick");
+  const [importKind, setImportKind] = useState<"account" | "card">("account");
   const [text, setText] = useState("");
   const [message, setMessage] = useState("");
   const cards = session.state.creditCards;
@@ -969,8 +1380,16 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
 
         {mode === "import" ? (
           <div>
-            <p className="caption">Import a CSV, Excel, or PDF statement. The file is read locally in your browser.</p>
-            <StatementPicker session={session} refresh={refresh} onImported={onClose} />
+            <div className="wrap" aria-label="Statement type" style={{ marginBottom: 10 }}>
+              <button type="button" className={`pill ${importKind === "account" ? "active" : ""}`} onClick={() => setImportKind("account")}>Bank account</button>
+              <button type="button" className={`pill ${importKind === "card" ? "active" : ""}`} onClick={() => setImportKind("card")}>Credit card</button>
+            </div>
+            <p className="caption">
+              {importKind === "account"
+                ? "Savings or current account statement. Card bill payments are kept out of spending."
+                : "Credit card statement. Every row goes on the chosen card and updates its balance."}
+            </p>
+            <StatementPicker key={importKind} session={session} refresh={refresh} onImported={onClose} kind={importKind} />
           </div>
         ) : null}
 
@@ -1173,7 +1592,15 @@ function BudgetForm({ session, refresh }: { session: LedgerSession; refresh: () 
   );
 }
 
-type CardDraft = { name: string; last4: string; limit: string; billingDay: string };
+type CardDraft = {
+  name: string;
+  last4: string;
+  limit: string;
+  billingDay: string;
+  statementDate: string;
+  statementDue: string;
+  dueDate: string;
+};
 
 function validateCardDraft(draft: CardDraft, cards: CreditCardAccount[], editingId: string | null): string | null {
   if (!/^[0-9]{4}$/.test(draft.last4.trim())) return "Enter exactly 4 digits for the card number.";
@@ -1185,7 +1612,12 @@ function validateCardDraft(draft: CardDraft, cards: CreditCardAccount[], editing
   return null;
 }
 
-function CardDraftFields({ idPrefix, draft, setDraft }: { idPrefix: string; draft: CardDraft; setDraft: (draft: CardDraft) => void }) {
+function CardDraftFields({ idPrefix, draft, setDraft, showStatement = false }: {
+  idPrefix: string;
+  draft: CardDraft;
+  setDraft: (draft: CardDraft) => void;
+  showStatement?: boolean;
+}) {
   return (
     <>
       <div className="settings-field">
@@ -1206,12 +1638,30 @@ function CardDraftFields({ idPrefix, draft, setDraft }: { idPrefix: string; draf
         <label htmlFor={`${idPrefix}-limit`}>Credit limit (₹)</label>
         <input id={`${idPrefix}-limit`} inputMode="decimal" value={draft.limit} onChange={(event) => setDraft({ ...draft, limit: event.target.value })} placeholder="e.g. 200000" />
       </div>
+      {showStatement ? (
+        <>
+          <div className="settings-grid-2">
+            <div className="settings-field">
+              <label htmlFor={`${idPrefix}-stmt-due`}>Statement total due (₹)</label>
+              <input id={`${idPrefix}-stmt-due`} inputMode="decimal" value={draft.statementDue} onChange={(event) => setDraft({ ...draft, statementDue: event.target.value })} placeholder="From latest statement" />
+            </div>
+            <div className="settings-field">
+              <label htmlFor={`${idPrefix}-stmt-date`}>Statement date</label>
+              <input id={`${idPrefix}-stmt-date`} type="date" value={draft.statementDate} onChange={(event) => setDraft({ ...draft, statementDate: event.target.value })} />
+            </div>
+          </div>
+          <div className="settings-field">
+            <label htmlFor={`${idPrefix}-due-date`}>Payment due date</label>
+            <input id={`${idPrefix}-due-date`} type="date" value={draft.dueDate} onChange={(event) => setDraft({ ...draft, dueDate: event.target.value })} />
+          </div>
+        </>
+      ) : null}
     </>
   );
 }
 
-function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const emptyDraft: CardDraft = { name: "", last4: "", limit: "", billingDay: "1" };
+function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
+  const emptyDraft: CardDraft = { name: "", last4: "", limit: "", billingDay: "1", statementDate: "", statementDue: "", dueDate: "" };
   const [adding, setAdding] = useState(session.state.creditCards.length === 0);
   const [draft, setDraft] = useState<CardDraft>(emptyDraft);
   const [error, setError] = useState("");
@@ -1220,24 +1670,27 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
   const [editDraft, setEditDraft] = useState<CardDraft>(emptyDraft);
   const [editError, setEditError] = useState("");
   const [editTxnId, setEditTxnId] = useState<string | null>(null);
+  // undefined = closed, null = auto-detect the card, string = that card's id.
+  const [importingFor, setImportingFor] = useState<string | null | undefined>(undefined);
 
   const cards = session.state.creditCards;
   const now = nowIso();
-  const month = yearMonthContaining(now);
   const knownLast4 = new Set(cards.map((card) => card.last4));
   const visible = session.visibleTransactions();
   const untagged = visible
-    .filter((txn) => txn.paymentMethod === "Credit Card" && (!txn.cardLast4 || !knownLast4.has(txn.cardLast4)) && yearMonthContains(month, txn.transactionDate))
+    .filter((txn) => (txn.paymentMethod === "Credit Card" || txn.cardLast4 != null) && (!txn.cardLast4 || !knownLast4.has(txn.cardLast4)))
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
 
   const cycles = cards.map((card) => {
     const cycle = cardCycle(card.billingDay, now);
-    const spent = session.cardSpendPaise(card.last4, cycle.startMs, cycle.endMs);
-    return { card, cycle, spent };
+    return { card, cycle, status: session.cardStatus(card) };
   });
   const totalLimit = cards.reduce((sum, card) => sum + card.limitPaise, 0);
-  const totalSpent = cycles.reduce((sum, item) => sum + item.spent, 0);
-  const totalUtil = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
+  const totalBalance = cycles.reduce((sum, item) => sum + item.status.currentBalancePaise, 0);
+  const totalOutstanding = cycles.reduce((sum, item) => sum + (item.status.outstandingPaise ?? 0), 0);
+  const totalAvailable = Math.max(0, totalLimit - totalBalance);
+  const selected = cycles.find((item) => item.card.id === openId) ?? null;
+  const totalUtil = totalLimit > 0 ? Math.round((totalBalance / totalLimit) * 100) : 0;
   const editTxn = editTxnId ? visible.find((txn) => txn.id === editTxnId) ?? null : null;
 
   const addCard = async () => {
@@ -1270,6 +1723,22 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
     card.last4 = nextLast4;
     card.limitPaise = parsePaise(editDraft.limit) ?? card.limitPaise;
     card.billingDay = Number(editDraft.billingDay);
+    const nextStmtDate = editDraft.statementDate ? parseBankDate(editDraft.statementDate) : null;
+    const nextStmtDue = editDraft.statementDue.trim() ? parsePaise(editDraft.statementDue) : null;
+    const nextDueDate = editDraft.dueDate ? parseBankDate(editDraft.dueDate) : null;
+    if (nextStmtDate && nextStmtDue != null) {
+      card.statementDate = nextStmtDate;
+      card.statementDuePaise = nextStmtDue;
+      card.statementDueEstimated = false;
+      card.dueDate = nextDueDate;
+    } else if (!editDraft.statementDate && !editDraft.statementDue.trim()) {
+      card.statementDate = null;
+      card.statementDuePaise = null;
+      card.statementDueEstimated = false;
+      card.dueDate = null;
+    } else {
+      card.dueDate = nextDueDate;
+    }
     await session.persist();
     setEditingId(null);
     setEditError("");
@@ -1292,19 +1761,44 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
 
   return (
     <div className="cc-page">
-      <div className="card">
-        <div className="split">
-          <h2 style={{ margin: 0 }}>Credit cards</h2>
+      <p className="eyebrow">Limits, bills, and card spends</p>
+      <div className="split page-head">
+        <h1>Credit cards</h1>
+        <div className="wrap" style={{ gap: 8 }}>
+          <button className="ghost-btn" onClick={() => setImportingFor(importingFor === undefined ? null : undefined)}>
+            {importingFor !== undefined ? <><XIcon size={14} /> Close import</> : <><UploadIcon size={14} /> Import statement</>}
+          </button>
           <button className={adding ? "ghost-btn" : "primary small"} onClick={() => { setAdding(!adding); setError(""); }}>
             {adding ? <><XIcon size={14} /> Cancel</> : <><PlusIcon size={14} /> Add card</>}
           </button>
         </div>
-        <p className="caption">Only the last 4 digits are stored. Payments you put on a card count towards its current bill.</p>
+      </div>
+
+      {importingFor !== undefined ? (
+        <div className="card">
+          <h2>Import a credit card statement</h2>
+          <p className="caption">
+            Spends go on the card, "payment received" lines count as bill payments, and refunds or surcharge reversals lower spending.
+            The card is picked from the number printed on the statement.
+          </p>
+          <StatementPicker
+            key={importingFor ?? "auto"}
+            session={session}
+            refresh={refresh}
+            kind="card"
+            cardId={importingFor}
+          />
+        </div>
+      ) : null}
+
+      <div className="card">
+        <p className="caption" style={{ marginTop: 0 }}>Card spends and bill payments are tracked here separately from your general Payments list.</p>
 
         {cards.length > 0 ? (
           <div className="cc-summary">
-            <div><span>Current bills</span><strong>{displayPaise(totalSpent)}</strong></div>
-            <div><span>Total limit</span><strong>{compact(totalLimit)}</strong></div>
+            <div><span>Current balance</span><strong>{displayPaise(totalBalance)}</strong></div>
+            <div><span>Bill outstanding</span><strong>{displayPaise(totalOutstanding)}</strong></div>
+            <div><span>Available</span><strong>{compact(totalAvailable)}</strong></div>
             <div><span>Used</span><strong className={utilClass(totalUtil)}>{totalUtil}%</strong></div>
           </div>
         ) : null}
@@ -1317,23 +1811,28 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
           </div>
         ) : null}
 
-        {cards.length === 0 && !adding ? <p className="caption">No cards yet. Add one to track its bill and limit.</p> : null}
+        {cards.length === 0 && !adding ? <p className="caption">No cards yet. Add one to track its bill, balance, and available limit.</p> : null}
 
         <div className="cc-grid">
-          {cycles.map(({ card, cycle, spent }, index) => {
-            const pct = card.limitPaise > 0 ? Math.min(100, Math.round((spent / card.limitPaise) * 100)) : 0;
+          {cycles.map(({ card, cycle, status }, index) => {
+            const balancePaise = status.currentBalancePaise;
+            const pct = card.limitPaise > 0 ? Math.min(100, Math.round((balancePaise / card.limitPaise) * 100)) : 0;
+            const availablePaise = status.availablePaise;
+            const billLabel = card.dueDate
+              ? `${status.outstandingPaise ? compact(status.outstandingPaise) : "Paid"} · due ${formatIndiaDate(card.dueDate)}`
+              : `Bill on ${cycle.dueLabel}`;
             const open = openId === card.id;
-            const cardTxns = visible
-              .filter((txn) => txn.cardLast4 === card.last4)
-              .filter((txn) => { const at = Date.parse(txn.transactionDate); return at >= cycle.startMs && at <= cycle.endMs; })
-              .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
             return (
               <div key={card.id} className={`cc-item ${open ? "open" : ""}`}>
                 <button
                   type="button"
                   className={`cc-face cc-theme-${index % 4}`}
                   aria-expanded={open}
-                  onClick={() => { setOpenId(open ? null : card.id); setEditingId(null); }}
+                  onClick={() => {
+                    setOpenId(open ? null : card.id);
+                    setEditingId(null);
+                    if (!open) window.setTimeout(() => document.querySelector(".cc-detail-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                  }}
                 >
                   <div className="cc-top">
                     <span className="cc-name">{card.name}</span>
@@ -1342,28 +1841,46 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
                   <div className="cc-number">•••• •••• •••• {card.last4}</div>
                   <div className="cc-spend">
                     <div>
-                      <span className="cc-label">This bill</span>
-                      <strong>{displayPaise(spent)}</strong>
+                      <span className="cc-label">Current balance</span>
+                      <strong>{displayPaise(balancePaise)}</strong>
                     </div>
                     <div style={{ textAlign: "right" }}>
                       <span className="cc-label">Available</span>
-                      <strong>{compact(Math.max(0, card.limitPaise - spent))}</strong>
+                      <strong>{compact(availablePaise)}</strong>
                     </div>
                   </div>
                   <div className="cc-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${pct}% of limit used`}>
-                    <span className={utilClass(pct)} style={{ width: `${Math.max(pct, spent > 0 ? 2 : 0)}%` }} />
+                    <span className={utilClass(pct)} style={{ width: `${Math.max(pct, balancePaise > 0 ? 2 : 0)}%` }} />
                   </div>
                   <div className="cc-foot">
                     <span>{pct}% of {compact(card.limitPaise)}</span>
-                    <span>Bill on {cycle.dueLabel}</span>
+                    <span>{billLabel}</span>
                   </div>
                 </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
-                {open ? (
-                  <div className="cc-detail">
+      {selected ? (() => {
+        const { card, status } = selected;
+        const cardTxns = visible
+          .filter((txn) => txn.cardLast4 === card.last4)
+          .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+        const isCreditTxn = (txn: Transaction) =>
+          txn.direction === "credit" || txn.transactionType === "Refund" || txn.transactionType === "Income" || txn.flags.isLiabilitySettlement;
+        const totalDebit = cardTxns.filter((txn) => !isCreditTxn(txn)).reduce((sum, txn) => sum + txn.amountPaise, 0);
+        const totalCredit = cardTxns.filter(isCreditTxn).reduce((sum, txn) => sum + txn.amountPaise, 0);
+        return (
+          <div className="card cc-detail-card">
+            <div className="split">
+              <h2 style={{ margin: 0 }}>{card.name} ··{card.last4}</h2>
+              <button className="iconbtn" onClick={() => { setOpenId(null); setEditingId(null); }} aria-label="Close statement"><XIcon size={16} /></button>
+            </div>
                     {editingId === card.id ? (
                       <div className="cc-form">
-                        <CardDraftFields idPrefix={`cc-edit-${card.id}`} draft={editDraft} setDraft={setEditDraft} />
+                        <CardDraftFields idPrefix={`cc-edit-${card.id}`} draft={editDraft} setDraft={setEditDraft} showStatement />
                         {editError ? <p className="warn" style={{ margin: 0 }}>{editError}</p> : null}
                         <div className="cc-actions">
                           <button className="primary small" onClick={() => void saveEdit(card)}><CheckIcon size={14} /> Save</button>
@@ -1376,45 +1893,89 @@ function CardsForm({ session, refresh }: { session: LedgerSession; refresh: () =
                           <button className="ghost-btn" onClick={() => {
                             setEditingId(card.id);
                             setEditError("");
-                            setEditDraft({ name: card.name, last4: card.last4, limit: String(card.limitPaise / 100), billingDay: String(card.billingDay) });
+                            setEditDraft({
+                              name: card.name,
+                              last4: card.last4,
+                              limit: String(card.limitPaise / 100),
+                              billingDay: String(card.billingDay),
+                              statementDate: dateInputValue(card.statementDate),
+                              statementDue: card.statementDuePaise != null ? String(card.statementDuePaise / 100) : "",
+                              dueDate: dateInputValue(card.dueDate),
+                            });
                           }}><EditIcon size={14} /> Edit</button>
+                          <button className="ghost-btn" onClick={() => { setImportingFor(card.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}><UploadIcon size={14} /> Import statement</button>
                           <button className="ghost-btn danger-text" onClick={() => void removeCard(card)}><XIcon size={14} /> Remove</button>
                         </div>
-                        <p className="cc-subhead">Since {cycle.startLabel} · {cardTxns.length} payment{cardTxns.length === 1 ? "" : "s"}</p>
-                        {cardTxns.length === 0 ? (
-                          <p className="caption">Nothing on this card in the current bill yet. Choose this card under "Paid with" when you add a payment.</p>
+                        {status.hasStatement ? (
+                          <div className="cc-statement">
+                            <div>
+                              <span>Statement {formatIndiaDate(card.statementDate as string)}</span>
+                              <strong>{displayPaise(status.statementDuePaise ?? 0)}{card.statementDueEstimated ? " (est.)" : ""}</strong>
+                            </div>
+                            <div>
+                              <span>Outstanding{card.dueDate ? ` · due ${formatIndiaDate(card.dueDate)}` : ""}</span>
+                              <strong>{displayPaise(status.outstandingPaise ?? 0)}</strong>
+                            </div>
+                            <div>
+                              <span>Since statement</span>
+                              <strong>+{displayPaise(status.spentSincePaise)} / −{displayPaise(status.paidSincePaise)}</strong>
+                            </div>
+                          </div>
                         ) : (
-                          <div className="cc-txns">
-                            {cardTxns.slice(0, 8).map((txn) => (
-                              <button key={txn.id} type="button" className="cc-txn" onClick={() => setEditTxnId(txn.id)}>
-                                <span className="grow">
-                                  <strong>{txn.merchant}</strong>
-                                  <span className="caption">{formatIndiaDate(txn.transactionDate)} · {session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID}</span>
-                                </span>
-                                <strong className={txn.flags.countsAsConsumptionExpense ? "" : "pos"}>
-                                  {txn.flags.countsAsConsumptionExpense ? "" : "+"}{displayPaise(txn.amountPaise)}
-                                </strong>
-                              </button>
-                            ))}
-                            {cardTxns.length > 8 ? <p className="caption">+{cardTxns.length - 8} more in Payments (filter by this card).</p> : null}
+                          <p className="cc-subhead">
+                            No statement imported yet — balance is the total of payments recorded on this card. Import a statement to set the bill amount.
+                          </p>
+                        )}
+                        {cardTxns.length === 0 ? (
+                          <p className="caption">No transactions on this card yet. Import a statement or choose this card under "Paid with" when adding a payment.</p>
+                        ) : (
+                          <div className="cc-table-wrap">
+                            <table className="cc-table">
+                              <thead>
+                                <tr>
+                                  <th>Date</th>
+                                  <th>Description</th>
+                                  <th>Category</th>
+                                  <th className="num">Debit</th>
+                                  <th className="num">Credit</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {cardTxns.map((txn) => {
+                                  const isCredit = isCreditTxn(txn);
+                                  return (
+                                    <tr key={txn.id} onClick={() => setEditTxnId(txn.id)} className={txn.reviewStatus === "pendingReview" ? "review" : ""}>
+                                      <td className="nowrap">{formatIndiaDate(txn.transactionDate)}</td>
+                                      <td>{txn.merchant}</td>
+                                      <td className="muted">{session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID}</td>
+                                      <td className="num">{isCredit ? "" : displayPaise(txn.amountPaise)}</td>
+                                      <td className="num pos">{isCredit ? displayPaise(txn.amountPaise) : ""}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                              <tfoot>
+                                <tr>
+                                  <td colSpan={3}>{cardTxns.length} transaction{cardTxns.length === 1 ? "" : "s"}</td>
+                                  <td className="num">{displayPaise(totalDebit)}</td>
+                                  <td className="num pos">{displayPaise(totalCredit)}</td>
+                                </tr>
+                              </tfoot>
+                            </table>
                           </div>
                         )}
                       </>
                     )}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+          </div>
+        );
+      })() : null}
 
       {cards.length > 0 && untagged.length > 0 ? (
         <div className="card">
-          <h2>Which card was this?</h2>
-          <p className="caption">{untagged.length} credit card payment{untagged.length === 1 ? "" : "s"} this month aren't linked to a card yet. Pick a card to count it in that bill.</p>
+          <h2>Unassigned card payments</h2>
+          <p className="caption">{untagged.length} credit card payment{untagged.length === 1 ? "" : "s"} aren't linked to a card yet. Pick a card to update its balance and limit.</p>
           <div className="cc-txns">
-            {untagged.slice(0, 6).map((txn) => (
+            {untagged.map((txn) => (
               <div key={txn.id} className="cc-untagged">
                 <span className="grow">
                   <strong>{txn.merchant}</strong>
@@ -1594,54 +2155,252 @@ function GoalsForm({ session, refresh }: { session: LedgerSession; refresh: () =
   );
 }
 
-function StatementPicker({ session, refresh, onImported }: { session: LedgerSession; refresh: () => void; onImported?: () => void }) {
+function dateInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const parts = indiaParts(iso);
+  return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+}
+
+function StatementPicker({ session, refresh, onImported, kind = "account", cardId }: {
+  session: LedgerSession;
+  refresh: () => void;
+  onImported?: () => void;
+  kind?: "account" | "card";
+  cardId?: string | null;
+}) {
   const [fileName, setFileName] = useState("");
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [included, setIncluded] = useState<Set<number>>(new Set());
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<StatementPreview | null>(null);
+  const [info, setInfo] = useState<CardStatementInfo | null>(null);
+  const [selectedCardId, setSelectedCardId] = useState<string>(cardId ?? "");
+  const [statementDate, setStatementDate] = useState("");
+  const [dueInput, setDueInput] = useState("");
+  const [dueDateInput, setDueDateInput] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isCard = kind === "card";
+  const cards = session.state.creditCards;
+  const selectedCard = cards.find((card) => card.id === selectedCardId) ?? null;
+
+  const runPreview = (name: string, buffer: Uint8Array, card: CreditCardAccount | null) => {
+    if (isCard && !card) {
+      setPreview(null);
+      setIncluded(new Set());
+      setMessage("Choose which card this statement belongs to.");
+      return;
+    }
+    try {
+      const next = previewStatementFile(name, buffer, session.pipeline, card ? { cardLast4: card.last4 } : null);
+      setPreview(next);
+      setIncluded(new Set(readyRowNumbers(next)));
+      setMessage(next.fileIssues[0] ?? `${next.rows.length} row(s) found in ${name}.`);
+    } catch (reason) {
+      setPreview(null);
+      setIncluded(new Set());
+      setMessage(reason instanceof Error ? reason.message : "This statement could not be read.");
+    }
+  };
+
+  const estimatedDuePaise = useMemo(() => {
+    if (!preview) return 0;
+    let total = 0;
+    for (const row of preview.rows) {
+      if (!included.has(row.rowNumber) || !row.statementRow || row.suggestedMerchant === "Credit card payment") continue;
+      total += (row.statementRow.debitPaise ?? 0) - (row.statementRow.creditPaise ?? 0);
+    }
+    return Math.max(0, total);
+  }, [preview, included]);
+
+  const addDetectedCard = async () => {
+    if (!info?.last4 || !bytes) return;
+    const card: CreditCardAccount = {
+      id: newGoalId(),
+      name: "Credit card",
+      last4: info.last4,
+      limitPaise: 0,
+      billingDay: info.periodEnd ? indiaParts(info.periodEnd).day : 1,
+    };
+    session.state.creditCards.push(card);
+    await session.persist();
+    setSelectedCardId(card.id);
+    runPreview(fileName, bytes, card);
+    refresh();
+  };
+
+  const mismatch = isCard && info?.last4 && selectedCard && selectedCard.last4 !== info.last4;
+  const detectedUnknown = isCard && info?.last4 && !cards.some((card) => card.last4 === info.last4);
+
   return (
     <div>
       <div className="dropzone">
-        <strong>CSV, Excel, or PDF</strong>
+        <strong>{isCard ? "Credit card statement" : "Bank account statement"} · CSV, Excel, or PDF</strong>
         <span className="caption">Read on this computer. Scanned image PDFs need a CSV or Excel export instead.</span>
-        <input type="file" accept=".csv,.txt,.xlsx,.xls,.ods,.pdf,text/csv,text/plain,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={async (event) => {
+        <input ref={fileInputRef} type="file" accept=".csv,.txt,.xlsx,.xls,.ods,.pdf,text/csv,text/plain,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={async (event) => {
           const file = event.target.files?.[0];
           if (!file) return;
           const buffer = new Uint8Array(await file.arrayBuffer());
           setFileName(file.name);
           setBytes(buffer);
-          try {
-            const next = previewStatementFile(file.name, buffer, session.pipeline);
-            setPreview(next);
-            setIncluded(new Set(readyRowNumbers(next)));
-            setMessage(next.fileIssues[0] ?? `${next.rows.length} row(s) found in ${file.name}.`);
-          } catch (reason) {
-            setPreview(null);
-            setIncluded(new Set());
-            setMessage(reason instanceof Error ? reason.message : "This statement could not be read.");
+          if (!isCard) {
+            runPreview(file.name, buffer, null);
+            return;
           }
+          const detected = detectCardStatementInfo(file.name, buffer);
+          setInfo(detected);
+          setStatementDate(dateInputValue(detected.periodEnd));
+          setDueInput(detected.totalDuePaise != null ? String(detected.totalDuePaise / 100) : "");
+          setDueDateInput(dateInputValue(detected.dueDate));
+          const card =
+            cards.find((item) => item.id === cardId) ??
+            cards.find((item) => item.last4 === detected.last4) ??
+            (cards.length === 1 && !detected.last4 ? cards[0] : null);
+          setSelectedCardId(card?.id ?? "");
+          runPreview(file.name, buffer, card);
         }} />
       </div>
-      {preview?.rows.map((row) => (
-        <label key={row.rowNumber} className="txn">
-          <input type="checkbox" checked={included.has(row.rowNumber)} disabled={row.duplicateOf != null || row.statementRow == null} onChange={() => {
-            const next = new Set(included);
-            if (next.has(row.rowNumber)) next.delete(row.rowNumber); else next.add(row.rowNumber);
-            setIncluded(next);
-          }} />
-          <span className="grow">{row.suggestedMerchant ?? `Row ${row.rowNumber}`} {row.amountPaise != null ? displayPaise(row.amountPaise) : ""}{row.duplicateOf ? " · already saved" : ""}{row.needsConfirmation ? " · confirm" : ""}</span>
-        </label>
-      ))}
-      {preview?.mapping ? <button className="primary" onClick={async () => {
-        if (!bytes) return;
-        const outcomes = commitStatementFile(fileName, bytes, preview.mapping!, included, session.pipeline);
-        await session.persist();
-        refresh();
-        setMessage(`Saved ${outcomes.filter((item) => item.kind === "confirmed").length} row(s).`);
-        onImported?.();
-      }}>Save selected rows</button> : null}
-      {message ? <p>{message}</p> : null}
+      {isCard && bytes ? (
+        <div className="import-card-meta">
+          <label className="field">
+            <span>Card</span>
+            <select
+              value={selectedCardId}
+              onChange={(event) => {
+                setSelectedCardId(event.target.value);
+                runPreview(fileName, bytes, cards.find((card) => card.id === event.target.value) ?? null);
+              }}
+            >
+              <option value="">Choose a card</option>
+              {cards.map((card) => <option key={card.id} value={card.id}>{card.name} ··{card.last4}</option>)}
+            </select>
+          </label>
+          {detectedUnknown ? (
+            <div className="import-note">
+              <span>This statement is for card ··{info!.last4}, which isn't added yet.</span>
+              <button type="button" className="ghost-btn" onClick={() => void addDetectedCard()}><PlusIcon size={14} /> Add card ··{info!.last4}</button>
+            </div>
+          ) : null}
+          {mismatch ? <p className="warn" style={{ margin: 0 }}>The statement shows card ··{info!.last4}, but ··{selectedCard!.last4} is selected.</p> : null}
+          <div className="import-card-fields">
+            <label className="field">
+              <span>Statement date</span>
+              <input type="date" value={statementDate} onChange={(event) => setStatementDate(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Total amount due (₹)</span>
+              <input
+                inputMode="decimal"
+                value={dueInput}
+                placeholder={preview ? `${(estimatedDuePaise / 100).toFixed(2)} (estimated)` : ""}
+                onChange={(event) => setDueInput(event.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Payment due date</span>
+              <input type="date" value={dueDateInput} onChange={(event) => setDueDateInput(event.target.value)} />
+            </label>
+          </div>
+          <p className="caption" style={{ margin: 0 }}>
+            Copy "Total amount due" from the statement's summary box. If left empty, it is estimated as this statement's spends minus refunds.
+          </p>
+        </div>
+      ) : null}
+      {preview && preview.rows.length > 0 ? (
+        <div className="import-preview">
+          <div className="import-head">
+            <span className="caption">
+              <strong>{included.size}</strong> of {preview.rows.length} selected
+            </span>
+            <div className="wrap" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setIncluded(new Set(preview.rows.filter((r) => r.duplicateOf == null && r.statementRow != null).map((r) => r.rowNumber)))}
+              >
+                Select all
+              </button>
+              <button type="button" className="ghost" onClick={() => setIncluded(new Set())}>Clear</button>
+            </div>
+          </div>
+          <div className="import-list">
+            {preview.rows.map((row) => {
+              const isCredit = (row.statementRow?.creditPaise ?? 0) > 0 && !(row.statementRow?.debitPaise ?? 0);
+              const catName = row.suggestedCategoryID
+                ? session.state.categories.find((c) => c.id === row.suggestedCategoryID)?.name ?? row.suggestedCategoryID
+                : null;
+              const disabled = row.duplicateOf != null || row.statementRow == null;
+              return (
+                <label key={row.rowNumber} className={`import-row ${disabled ? "disabled" : ""}`}>
+                  <input
+                    type="checkbox"
+                    className="import-check"
+                    checked={included.has(row.rowNumber)}
+                    disabled={disabled}
+                    onChange={() => {
+                      const next = new Set(included);
+                      if (next.has(row.rowNumber)) next.delete(row.rowNumber); else next.add(row.rowNumber);
+                      setIncluded(next);
+                    }}
+                  />
+                  <div className="import-info">
+                    <strong>{row.suggestedMerchant ?? `Row ${row.rowNumber}`}</strong>
+                    <div className="import-meta">
+                      {row.statementRow?.date ? <span>{formatIndiaDate(row.statementRow.date)}</span> : null}
+                      {catName ? <span className="method-tag">{catName}</span> : null}
+                      {row.duplicateOf ? <span className="import-badge dup">Already saved</span> : null}
+                      {!row.duplicateOf && row.needsConfirmation ? <span className="import-badge review">Review</span> : null}
+                    </div>
+                  </div>
+                  <div className={`import-amt ${isCredit ? "pos" : ""}`}>
+                    {row.amountPaise != null ? `${isCredit ? "+" : ""}${displayPaise(row.amountPaise)}` : "—"}
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      {preview?.mapping ? (
+        <button
+          className="primary"
+          disabled={included.size === 0}
+          onClick={async () => {
+            if (!bytes) return;
+            if (isCard && !selectedCard) { setMessage("Choose which card this statement belongs to."); return; }
+            const context = isCard && selectedCard ? { cardLast4: selectedCard.last4 } : null;
+            const outcomes = commitStatementFile(fileName, bytes, preview.mapping!, included, session.pipeline, context);
+            const periodEnd = statementDate ? parseBankDate(statementDate) : null;
+            const typedDue = dueInput.trim() ? parsePaise(dueInput) : null;
+            if (isCard && selectedCard && periodEnd) {
+              session.recordCardStatement(selectedCard.id, {
+                periodEnd,
+                duePaise: typedDue ?? estimatedDuePaise,
+                estimated: typedDue == null,
+                dueDate: dueDateInput ? parseBankDate(dueDateInput) : null,
+              });
+            }
+            await session.persist();
+            refresh();
+            const savedCount = outcomes.filter((item) => item.kind === "confirmed" || item.kind === "needsReview").length;
+            const target = isCard && selectedCard ? ` to ${selectedCard.name} ··${selectedCard.last4}` : "";
+            setFileName("");
+            setBytes(null);
+            setPreview(null);
+            setIncluded(new Set());
+            setInfo(null);
+            setSelectedCardId(cardId ?? "");
+            setStatementDate("");
+            setDueInput("");
+            setDueDateInput("");
+            if (fileInputRef.current) fileInputRef.current.value = "";
+            setMessage(`Saved ${savedCount} payment${savedCount === 1 ? "" : "s"}${target}.${isCard && !periodEnd ? " Add the statement date to update the balance." : ""}`);
+            onImported?.();
+          }}
+        >
+          Save {included.size} payment{included.size === 1 ? "" : "s"}
+        </button>
+      ) : null}
+      {message ? <p className="caption" style={{ marginTop: 8 }}>{message}</p> : null}
     </div>
   );
 }
@@ -1649,9 +2408,9 @@ function StatementPicker({ session, refresh, onImported }: { session: LedgerSess
 function ImportForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
   return (
     <div className="card">
-      <h2>Import a statement</h2>
-      <p>Choose a CSV, Excel, or text PDF from your bank. The file is parsed on this computer and is not uploaded.</p>
-      <StatementPicker session={session} refresh={refresh} />
+      <h2>Import a bank account statement</h2>
+      <p>Savings or current account statements from your bank. Credit card bill payments are recognised and kept out of spending. For credit card statements, use Cards → Import statement.</p>
+      <StatementPicker session={session} refresh={refresh} kind="account" />
     </div>
   );
 }
@@ -1713,6 +2472,12 @@ function DepositForm() {
 }
 
 function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerSession; refresh: () => void; onLock: () => Promise<void>; onImport: () => void }) {
+  const sbBal = session.savingsBalanceAvailable();
+  const hasSbData = session.savingsTransactions().length > 0;
+  const [sbDate, setSbDate] = useState(sbBal?.asOfDate ?? defaultStartingDate());
+  const [sbAmount, setSbAmount] = useState(sbBal != null ? String(Math.trunc(sbBal.startingBalancePaise / 100)) : "");
+  const [sbMessage, setSbMessage] = useState("");
+  const [cardMessage, setCardMessage] = useState("");
   const [category, setCategory] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -1720,11 +2485,121 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
   const [pending, setPending] = useState<Uint8Array | null>(null);
   const [pendingName, setPendingName] = useState("");
   const [categoryMessage, setCategoryMessage] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
   const month = yearMonthContaining(nowIso());
   return (
     <div className="settings-stack">
+      <h2>Settings</h2>
+
+      <p className="eyebrow" style={{ marginTop: 4 }}>Savings Account</p>
+      <div className="card settings-full">
+        <div className="split">
+          <h3 className="settings-section-title" style={{ margin: 0 }}>Starting balance</h3>
+          {sbBal ? <strong className="sb-available-amt">{displayPaise(sbBal.availablePaise)}</strong> : null}
+        </div>
+        <p className="settings-hint">
+          {sbBal
+            ? `SB balance available is calculated from ${displayPaise(sbBal.startingBalancePaise)} on ${formatYmdLabel(sbBal.asOfDate)} plus net savings movement (${sbBal.movementPaise >= 0 ? "+" : ""}${displayPaise(sbBal.movementPaise)}).`
+            : "Set your starting savings account balance and date (for example, the 28th). All savings transactions from that date onward update your SB balance available."}
+        </p>
+        <div className="settings-grid-2">
+          <div className="settings-field">
+            <label htmlFor="settings-sb-date">Starting date</label>
+            <input id="settings-sb-date" type="date" value={sbDate} disabled={hasSbData} onChange={(event) => setSbDate(event.target.value)} />
+          </div>
+          <div className="settings-field">
+            <label htmlFor="settings-sb-amount">Starting balance (₹)</label>
+            <input id="settings-sb-amount" inputMode="decimal" value={sbAmount} disabled={hasSbData} onChange={(event) => setSbAmount(event.target.value)} placeholder="e.g. 85000" />
+          </div>
+        </div>
+        {hasSbData ? (
+          <p className="settings-hint">Starting balance is locked because savings account transactions already exist. Clear savings account payments below to set a new starting balance.</p>
+        ) : null}
+        <div className="settings-grid-2">
+          <button
+            className="primary"
+            disabled={hasSbData}
+            onClick={async () => {
+              const paise = parsePaise(sbAmount);
+              if (paise == null || paise < 0) { setSbMessage("Enter a starting balance of 0 or more."); return; }
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(sbDate)) { setSbMessage("Pick a valid starting date."); return; }
+              session.setSavingsStartingBalance(sbDate, paise);
+              await session.persist();
+              setSbMessage(session.lastSaveError ?? `Saved starting balance for ${formatYmdLabel(sbDate)}.`);
+              refresh();
+            }}
+          >
+            Save starting balance
+          </button>
+          {sbBal ? (
+            <button
+              className="btn-secondary"
+              disabled={hasSbData}
+              onClick={async () => {
+                session.setSavingsStartingBalance(null, null);
+                await session.persist();
+                setSbAmount("");
+                setSbMessage(session.lastSaveError ?? "Starting balance removed.");
+                refresh();
+              }}
+            >
+              Remove starting balance
+            </button>
+          ) : null}
+        </div>
+        <hr className="settings-divider" />
+        <h3 className="settings-section-title">Statements &amp; data</h3>
+        <div className="settings-grid-2">
+          <button className="primary" onClick={onImport}>Import bank statement</button>
+          <button
+            className="btn-secondary"
+            onClick={() => downloadText(`MyMoneyTracker-${yearMonthLabel(month)}.csv`, exportTransactionsCSV(session.visibleTransactions().filter((txn) => yearMonthContains(month, txn.transactionDate))), "text/csv")}
+          >
+            Export {yearMonthLabel(month)} CSV
+          </button>
+          <button
+            className="btn-secondary"
+            onClick={async () => {
+              const count = session.repository.all().filter((txn) => txn.paymentMethod !== "Credit Card" && txn.cardLast4 == null).length;
+              const typed = window.prompt(`This deletes all ${count} savings account payments and clears the starting balance. Credit card payments stay. Type DELETE to confirm.`);
+              if (typed?.trim() !== "DELETE") return;
+              const removed = session.clearAccountTransactions();
+              await session.persist();
+              setSbAmount("");
+              setSbMessage(session.lastSaveError ?? `Deleted ${removed} savings account payment${removed === 1 ? "" : "s"}.`);
+              refresh();
+            }}
+          >
+            Clear savings account payments
+          </button>
+        </div>
+        {sbMessage ? <p className="settings-msg">{sbMessage}</p> : null}
+      </div>
+
+      <p className="eyebrow" style={{ marginTop: 4 }}>Credit Cards</p>
+      <div className="card settings-full">
+        <h3 className="settings-section-title">Credit card data</h3>
+        <p className="settings-hint">Add cards, edit limits/billing dates, and import card PDF statements from the Cards page. Use this button to wipe only credit card transactions and statement balances.</p>
+        <button
+          className="btn-secondary"
+          onClick={async () => {
+            const count = session.repository.all().filter((txn) => txn.paymentMethod === "Credit Card" || txn.cardLast4 != null).length;
+            const typed = window.prompt(`This deletes all ${count} credit card payments and resets imported card statement balances. Type DELETE to confirm.`);
+            if (typed?.trim() !== "DELETE") return;
+            const removed = session.clearCardTransactions();
+            await session.persist();
+            setCardMessage(session.lastSaveError ?? `Deleted ${removed} credit card payment${removed === 1 ? "" : "s"}.`);
+            refresh();
+          }}
+        >
+          Clear credit card payments
+        </button>
+        {cardMessage ? <p className="settings-msg">{cardMessage}</p> : null}
+      </div>
+
+      <p className="eyebrow" style={{ marginTop: 4 }}>Others</p>
       <div className="card">
-        <h2>Settings</h2>
+        <h3 className="settings-section-title">General &amp; Categories</h3>
         <p className="settings-hint">Your account is signed in and your ledger syncs to Supabase.</p>
         <label className="settings-toggle">
           <div>
@@ -1793,20 +2668,6 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
             <p className="settings-hint" style={{ margin: 0 }}>No custom categories yet. Built-in categories can't be removed.</p>
           )}
           {categoryMessage ? <p className="settings-msg">{categoryMessage}</p> : null}
-        </div>
-      </div>
-
-      <div className="card">
-        <h3 className="settings-section-title">Import &amp; Export</h3>
-        <p className="settings-hint">Import a bank statement or export {yearMonthLabel(month)} as a CSV spreadsheet.</p>
-        <div className="settings-grid-2">
-          <button className="primary" onClick={onImport}>Import CSV, Excel, or PDF</button>
-          <button
-            className="btn-secondary"
-            onClick={() => downloadText(`MyMoneyTracker-${yearMonthLabel(month)}.csv`, exportTransactionsCSV(session.visibleTransactions().filter((txn) => yearMonthContains(month, txn.transactionDate))), "text/csv")}
-          >
-            Export {yearMonthLabel(month)} CSV
-          </button>
         </div>
       </div>
 
@@ -1907,6 +2768,37 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           </button>
         </div>
         {message ? <p className="settings-msg">{message}</p> : null}
+      </div>
+
+      <div className="card">
+        <h3 className="settings-section-title">Start over (all data)</h3>
+        <p className="settings-hint">
+          Download a full CSV or delete every payment (both Savings Account and Credit Cards). Cards, categories, budgets, goals, and learned merchant categories stay.
+        </p>
+        <div className="settings-grid-2">
+          <button
+            className="btn-secondary"
+            onClick={() => downloadText("MyMoneyTracker-all-payments.csv", exportTransactionsCSV(session.repository.all()), "text/csv")}
+          >
+            Download all payments (CSV)
+          </button>
+          <button
+            className="primary danger"
+            onClick={async () => {
+              const total = session.repository.all().length;
+              const typed = window.prompt(`This deletes all ${total} payments and cannot be undone. Type DELETE to confirm.`);
+              if (typed?.trim() !== "DELETE") return;
+              const removed = session.clearAllTransactions();
+              await session.persist();
+              setSbAmount("");
+              setResetMessage(session.lastSaveError ?? `Deleted ${removed} payment${removed === 1 ? "" : "s"}. Import your statements to start fresh.`);
+              refresh();
+            }}
+          >
+            Delete all payments
+          </button>
+        </div>
+        {resetMessage ? <p className="settings-msg">{resetMessage}</p> : null}
       </div>
 
       <MfaSettingsCard />

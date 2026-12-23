@@ -22,7 +22,7 @@ const MAX_AMOUNT_RUPEES = null;
 
 // Add more bank domains inside from:(...) if needed (e.g. icicibank.com OR hdfcbank.net)
 const SEARCH_QUERY =
-  'from:(icicibank.com) ("debited" OR "credited" OR "used for a transaction" OR "spent on") -label:' +
+  'from:(icicibank.com) (subject:"Transaction alert for your ICICI Bank Credit Card" OR subject:"Transaction alert for your ICICI Bank debit card" OR subject:"NEFT transaction through ICICI Bank iMobile" OR subject:"Payment received on your ICICI Bank Credit Card" OR subject:"Transaction alert for Fund Transfer on ICICI Bank using iMobile" OR "debited" OR "credited" OR "used for a transaction" OR "spent on") -label:' +
   SYNCED_LABEL +
   " newer_than:7d";
 
@@ -37,10 +37,11 @@ function syncBankEmails() {
   for (const thread of threads) {
     let allHandled = true;
     for (const msg of thread.getMessages()) {
+      const subject = (msg.getSubject() || "").trim();
       const body = (msg.getPlainBody() || "").trim();
       if (!body) continue;
 
-      const payload = { text: body };
+      const payload = { text: subject ? subject + "\n" + body : body };
       if (MAX_AMOUNT_RUPEES != null) payload.maxAmountRupees = MAX_AMOUNT_RUPEES;
 
       const res = UrlFetchApp.fetch(INGEST_URL, {

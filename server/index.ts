@@ -34,7 +34,7 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
   const index = join(DIST, "index.html");
   if (!existsSync(index)) {
     res.writeHead(503, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ error: "The web app is not built yet. Run npm run dev and open http://127.0.0.1:5173." }));
+    res.end(JSON.stringify({ error: "The web app is not built yet. Run npm run dev and open http://127.0.0.1:8787." }));
     return;
   }
   const url = new URL(req.url ?? "/", `http://${HOST}`);

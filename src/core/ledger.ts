@@ -1,3 +1,4 @@
+import { normalizeSalaryDay } from "./calendar";
 import { CategoryCatalog } from "./category";
 import { findDuplicate } from "./duplicates";
 import { makeOwnAccount } from "./ownAccount";
@@ -27,6 +28,7 @@ export function defaultSettings(): PersonalDeviceSettings {
     remindersEnabled: false,
     onboardingComplete: false,
     demoModeEnabled: false,
+    salaryDay: 28,
   };
 }
 
@@ -52,6 +54,7 @@ export function emptyLedger(exportedAt: string): PersonalLedgerState {
     lentBorrowed: [],
     incomeSources: [],
     trips: [],
+    savingsStartingBalance: null,
   };
 }
 
@@ -67,6 +70,7 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
     bills: state.bills ?? [],
     splitGroups: state.splitGroups ?? [],
     splitExpenses: state.splitExpenses ?? [],
+    savingsStartingBalance: state.savingsStartingBalance ?? null,
     transactions: state.transactions ?? [],
     reviewItems: state.reviewItems ?? [],
     merchantCorrections: state.merchantCorrections ?? [],
@@ -76,6 +80,7 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
     settings: {
       ...base.settings,
       ...state.settings,
+      salaryDay: normalizeSalaryDay(state.settings?.salaryDay),
       edition: state.settings?.edition === LEGACY_LEDGER_EDITION || !state.settings?.edition ? LEDGER_EDITION : state.settings.edition,
     },
     edition: state.edition === LEGACY_LEDGER_EDITION || !state.edition ? LEDGER_EDITION : state.edition,
@@ -101,6 +106,11 @@ export function validatePersonalEdition(state: PersonalLedgerState): PersonalLed
       throw new PersonalLedgerError("unsupportedCurrency", "This personal edition keeps amounts in INR only.");
     }
     if (transaction.confidenceMilli < 0 || transaction.confidenceMilli > 1000) {
+      throw new PersonalLedgerError("invalidPayload", "The backup payload failed validation.");
+    }
+  }
+  if (state.savingsStartingBalance) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(state.savingsStartingBalance.asOfDate) || !Number.isInteger(state.savingsStartingBalance.amountPaise)) {
       throw new PersonalLedgerError("invalidPayload", "The backup payload failed validation.");
     }
   }
@@ -219,6 +229,7 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
   const lentBorrowed = mergeById(current.lentBorrowed, incoming.lentBorrowed);
   const incomeSources = mergeById(current.incomeSources, incoming.incomeSources);
   const trips = mergeById(current.trips, incoming.trips);
+  const savingsStartingBalance = incoming.savingsStartingBalance ?? current.savingsStartingBalance ?? null;
   for (const correction of incoming.merchantCorrections) {
     if (!correctionKeys.has(correction.merchantKey)) corrections.push(correction);
   }
@@ -257,6 +268,7 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
     lentBorrowed,
     incomeSources,
     trips,
+    savingsStartingBalance,
   };
 }
 

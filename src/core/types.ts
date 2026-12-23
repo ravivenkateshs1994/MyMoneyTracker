@@ -163,6 +163,11 @@ export interface MonthlyFigures {
   savingsRateMilli: number | null;
   bankCashFlowPaise: number;
   availableBalancePaise: number | null;
+  /** Salary-cycle figures only: opening balance carried/set for the cycle. */
+  openingBalancePaise?: number | null;
+  closingBalancePaise?: number | null;
+  periodStart?: string | null;
+  periodEnd?: string | null;
 }
 
 export interface CategoryTotal {
@@ -300,6 +305,18 @@ export interface CreditCardAccount {
   last4: string;
   limitPaise: number;
   billingDay: number;
+  /** Last day of the latest imported statement period (ISO). */
+  statementDate?: string | null;
+  /** "Total amount due" printed on that statement. */
+  statementDuePaise?: number | null;
+  /** True when the total due was worked out from the statement rows, not read or typed. */
+  statementDueEstimated?: boolean;
+  dueDate?: string | null;
+}
+
+/** Imports a statement as rows of one credit card instead of a bank account. */
+export interface StatementContext {
+  cardLast4: string;
 }
 
 export interface EmiPlan {
@@ -447,6 +464,14 @@ export interface PersonalDeviceSettings {
   remindersEnabled: boolean;
   onboardingComplete: boolean;
   demoModeEnabled: boolean;
+  /** Day of month the salary / savings cycle starts on (1–28). Defaults to 28. */
+  salaryDay?: number;
+}
+
+/** Starting balance for the savings account as of a specific India date (YYYY-MM-DD). */
+export interface SavingsStartingBalance {
+  asOfDate: string;
+  amountPaise: number;
 }
 
 export interface PersonalLedgerState {
@@ -470,6 +495,7 @@ export interface PersonalLedgerState {
   lentBorrowed: LentBorrowed[];
   incomeSources: IncomeSource[];
   trips: TripPlan[];
+  savingsStartingBalance?: SavingsStartingBalance | null;
 }
 
 export interface RestorePreview {

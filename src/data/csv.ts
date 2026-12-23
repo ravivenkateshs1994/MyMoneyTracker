@@ -3,7 +3,14 @@ import { indiaParts } from "../core/calendar";
 import { parsePaise } from "../core/money";
 import type { IngestionPipeline } from "../core/pipeline";
 import { parseStatementLines } from "./statementLines";
-import type { ColumnMapping, StatementPreview, StatementPreviewRow, StatementRow, Transaction } from "../core/types";
+import type {
+  ColumnMapping,
+  StatementContext,
+  StatementPreview,
+  StatementPreviewRow,
+  StatementRow,
+  Transaction,
+} from "../core/types";
 import { outcomeTransaction } from "../core/types";
 
 export function parseCSV(text: string): string[][] {
@@ -109,14 +116,24 @@ export function alignedStatementCSV(table: string[][]): string {
   return tableToCSV(table);
 }
 
-export function previewTable(table: string[][], mapping: ColumnMapping | null, pipeline: IngestionPipeline): StatementPreview {
+export function previewTable(
+  table: string[][],
+  mapping: ColumnMapping | null,
+  pipeline: IngestionPipeline,
+  context: StatementContext | null = null,
+): StatementPreview {
   if (table.length === 0) {
     return { mapping: null, rows: [], fileIssues: ["The file has no header row."] };
   }
-  return previewCSV(alignedStatementCSV(table), mapping, pipeline);
+  return previewCSV(alignedStatementCSV(table), mapping, pipeline, context);
 }
 
-export function previewCSV(csv: string, mapping: ColumnMapping | null, pipeline: IngestionPipeline): StatementPreview {
+export function previewCSV(
+  csv: string,
+  mapping: ColumnMapping | null,
+  pipeline: IngestionPipeline,
+  context: StatementContext | null = null,
+): StatementPreview {
   const table = parseCSV(csv);
   if (table.length === 0) {
     return { mapping, rows: [], fileIssues: ["The file has no header row."] };
@@ -156,7 +173,7 @@ export function previewCSV(csv: string, mapping: ColumnMapping | null, pipeline:
     }
     if (!parsed.row) return;
     const statementRow = parsed.row;
-    const outcome = pipeline.planStatement(statementRow, existing);
+    const outcome = pipeline.planStatement(statementRow, existing, context);
     let duplicateOf: string | null = null;
     let needsConfirmation = false;
     if (outcome.kind === "confirmed") existing = [...existing, outcome.transaction];
@@ -195,14 +212,21 @@ export function commitCSV(
   mapping: ColumnMapping,
   includedRowNumbers: Set<number>,
   pipeline: IngestionPipeline,
+  context: StatementContext | null = null,
 ) {
-  const preview = previewCSV(csv, mapping, pipeline);
+  const preview = previewCSV(csv, mapping, pipeline, context);
   const outcomes = [];
   for (const row of preview.rows) {
     if (!includedRowNumbers.has(row.rowNumber)) continue;
     if (!row.statementRow) continue;
     if (row.duplicateOf != null) continue;
-    outcomes.push(pipeline.ingestStatement(row.statementRow));
+    outcomes.push(pipeline.ingestStatement(row.statementRow, context));
+  }
+  if (context) {
+    // Re-running a duplicate stores nothing new but links an existing bill payment to this card.
+    for (const row of preview.rows) {
+      if (row.duplicateOf != null && row.statementRow) pipeline.ingestStatement(row.statementRow, context);
+    }
   }
   return outcomes;
 }

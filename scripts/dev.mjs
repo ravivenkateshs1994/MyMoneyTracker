@@ -12,7 +12,7 @@ function run(command, args) {
 }
 
 run("npx", ["tsx", "watch", "server/index.ts"]);
-run("npx", ["vite"]);
+run("node", ["scripts/build.mjs", "--watch"]);
 
 function shutdown() {
   for (const child of children) child.kill();

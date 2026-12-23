@@ -5,7 +5,7 @@ MyMoneyTracker is a one-person React single-page app. The browser and API stay o
 ## Delivery
 
 ```
-Browser on this PC     http://127.0.0.1:5173
+Browser on this PC     http://127.0.0.1:8787
 Local Node server      Bound to 127.0.0.1:8787
 Supabase Postgres      table public.mymoneytracker
 ```

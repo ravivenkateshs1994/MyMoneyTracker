@@ -30,29 +30,78 @@ function unescapePdf(literal: string): string {
     .replace(/\\([0-7]{1,3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
 }
 
+function decodeHexString(hex: string): string {
+  const digits = hex.replace(/\s/g, "");
+  if (digits.length < 2 || digits.length % 2 !== 0) return "";
+  let decoded = "";
+  for (let index = 0; index < digits.length; index += 2) {
+    decoded += String.fromCharCode(parseInt(digits.slice(index, index + 2), 16));
+  }
+  return decoded;
+}
+
+const ICICI_DIGITS: Record<string, string> = {
+  H: "1",
+  I: "2",
+  J: "3",
+  K: "4",
+  L: "5",
+  M: "6",
+  N: "7",
+  O: "8",
+  P: "9",
+  Q: "0",
+  Á: "₹",
+};
+
+/** Decodes ICICI's custom digit font (H–Q = 1–9,0; Á = ₹) when a token is an encoded amount. */
+function decodeEncodedAmount(text: string): string {
+  if (/^Á?[H-Q][H-Q,]*\.[H-Q]{2}$/.test(text)) {
+    return text.replace(/[H-QÁ]/g, (ch) => ICICI_DIGITS[ch] ?? ch);
+  }
+  return text;
+}
+
 function stringsFromContent(content: string): string {
-  const tokens = content.split(/(T\*|'|\((?:\\.|[^\\)])*\)|<[\s0-9A-Fa-f]+>)/);
+  const tokenPattern =
+    /([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+Tm\b|([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+T[dD]\b|(\d+)\s+Tr\b|\b([qQ])\b|T\*|'|\((?:\\.|[^\\)])*\)|<[\s0-9A-Fa-f]+>/g;
   const parts: string[] = [];
-  for (const token of tokens) {
-    if (!token) continue;
-    if (token === "T*" || token === "'") {
-      parts.push("\n");
-      continue;
-    }
-    if (token.startsWith("(") && token.endsWith(")")) {
-      parts.push(unescapePdf(token.slice(1, -1)));
-      continue;
-    }
-    if (token.startsWith("<") && token.endsWith(">")) {
-      const digits = token.slice(1, -1).replace(/\s/g, "");
-      if (digits.length >= 2 && digits.length % 2 === 0) {
-        let decoded = "";
-        for (let index = 0; index < digits.length; index += 2) {
-          decoded += String.fromCharCode(parseInt(digits.slice(index, index + 2), 16));
-        }
-        parts.push(decoded);
+  let lastY: number | null = null;
+  let renderMode = 0;
+  const renderStack: number[] = [];
+  let match = tokenPattern.exec(content);
+  while (match) {
+    const token = match[0];
+    if (match[9] !== undefined) {
+      renderMode = Number(match[9]);
+    } else if (match[10] === "q") {
+      renderStack.push(renderMode);
+    } else if (match[10] === "Q") {
+      renderMode = renderStack.pop() ?? 0;
+    } else if (renderMode === 3) {
+      // PDF text rendering mode 3 is invisible (neither fill nor stroke); banks use it for decoy layers.
+    } else if (match[6] !== undefined) {
+      const y = Number(match[6]);
+      if (lastY !== null && Math.abs(y - lastY) > 2) parts.push("\n");
+      else if (parts.length > 0) parts.push(" ");
+      lastY = y;
+    } else if (match[8] !== undefined) {
+      const dx = Number(match[7]);
+      const dy = Number(match[8]);
+      if (Math.abs(dy) > 2) {
+        parts.push("\n");
+        if (lastY !== null) lastY += dy;
+      } else if (Math.abs(dx) > 0 && parts.length > 0) {
+        parts.push(" ");
       }
+    } else if (token === "T*" || token === "'") {
+      parts.push("\n");
+    } else if (token.startsWith("(") && token.endsWith(")")) {
+      parts.push(decodeEncodedAmount(unescapePdf(token.slice(1, -1))));
+    } else if (token.startsWith("<") && token.endsWith(">")) {
+      parts.push(decodeEncodedAmount(decodeHexString(token.slice(1, -1))));
     }
+    match = tokenPattern.exec(content);
   }
   return parts.join("");
 }
@@ -84,7 +133,7 @@ export function extractPdfText(bytes: Uint8Array): string {
     const decoded = filtered ? inflatePdf(payload) : payload;
     if (decoded) {
       const content = latin1(decoded);
-      if (/Tj|TJ|T\*|Td|Tm|'/.test(content) || /\(.*\)/.test(content)) {
+      if (!/<x:xmpmeta|<rdf:RDF|xmlns:/.test(content) && (/Tj|TJ|T\*|Td|Tm|'/.test(content) || /\(.*\)/.test(content))) {
         chunks.push(stringsFromContent(content));
       }
     }

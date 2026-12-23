@@ -1,7 +1,7 @@
 import { bestMerchantMatch } from "./category";
 import { cleanedDisplay } from "./merchant";
 import { acceptableReference, containsToken } from "./privacy";
-import type { ExtractedFields, PaymentMethod, StatementRow } from "./types";
+import type { ExtractedFields, PaymentMethod, StatementContext, StatementRow } from "./types";
 
 export function emptyFields(): ExtractedFields {
   return {
@@ -121,9 +121,7 @@ export function statementFieldsFromRow(row: StatementRow): {
   fields.merchant = cleaned === "Unknown" || narration.length === 0 ? null : cleaned;
   fields.paymentMethod = methodOf(lowered);
   fields.isUPILite = lowered.includes("upi lite") || lowered.includes("upilite");
-  fields.isLiabilitySettlement =
-    (lowered.includes("credit card") || lowered.includes("cc bill")) &&
-    (lowered.includes("payment") || lowered.includes("bill"));
+  fields.isLiabilitySettlement = isCardBillPayment(lowered);
   fields.isCashWithdrawal =
     containsToken("atm", lowered) || lowered.includes("cash withdrawal") || containsToken("withdrawn", lowered);
   fields.isSIP = containsToken("sip", lowered) || lowered.includes("systematic investment");
@@ -139,8 +137,56 @@ export function statementFieldsFromRow(row: StatementRow): {
   fields.isEMI = containsToken("emi", lowered) || lowered.includes("loan installment");
   fields.isIncomeHint = ["salary", "payroll", "interest", "dividend", "stipend"].some((word) => containsToken(word, lowered));
   if (fields.isCashWithdrawal) fields.merchant = "ATM withdrawal";
-  if (fields.isLiabilitySettlement) fields.merchant = "Credit card payment";
+  if (fields.isLiabilitySettlement) {
+    fields.merchant = "Credit card payment";
+    // Paid from the bank account, so the method is how the money left the account.
+    const method = methodOf(lowered.replace(/credit card/g, ""));
+    fields.paymentMethod = method === "Other" ? "Net Banking" : method;
+  }
   if (fields.isBankCharge && fields.merchant == null) fields.merchant = "Bank charges";
   if (fields.isEMI && fields.merchant == null) fields.merchant = "Loan EMI";
+  return finalize(fields);
+}
+
+/** A bank-account row that pays off a credit card bill. */
+function isCardBillPayment(lowered: string): boolean {
+  if (/\bcc\s*(bill|payment|pymt|pmt)\b|ccbill|cred\s*club|credclub/.test(lowered)) return true;
+  return lowered.includes("credit card") && /payment|pymt|bill|\bbil\b|autopay|bbps/.test(lowered);
+}
+
+/**
+ * Card statements: debits are card spends, payment credits settle the bill,
+ * and any other credit (refund, reversal, surcharge waiver) lowers spending.
+ */
+export function cardStatementFieldsFromRow(
+  row: StatementRow,
+  context: StatementContext,
+): { fields: ExtractedFields; confidenceMilli: number; ambiguous: boolean } {
+  const leading = row.narration.trim().match(/^(\d{8,})\s+(.*)$/);
+  const narration = (leading ? leading[2] : row.narration)
+    .replace(/(\s+(IN|CR|DR|\d{1,2}))+\s*$/i, "")
+    .trim();
+  const { fields } = statementFieldsFromRow({ ...row, narration: narration || row.narration });
+  if (leading && !fields.referenceID) fields.referenceID = acceptableReference(leading[1]) ?? null;
+  const lowered = row.narration.toLowerCase();
+  fields.paymentMethod = "Credit Card";
+  fields.cardLast4 = context.cardLast4;
+  fields.upiID = null;
+  fields.isIncomeHint = false;
+  fields.isOwnAccountHint = false;
+  fields.isCashWithdrawal = fields.isCashWithdrawal && fields.direction === "debit";
+  fields.isLiabilitySettlement = false;
+  if (fields.direction === "credit") {
+    const creditBack = /refund|reversal|reversed|cashback|cash back|surcharge|waiver|waived|chargeback/.test(lowered);
+    const payment = /payment|bbps|autopay|auto debit|\bneft\b|\bimps\b|\bupi\b|thank you|received/.test(lowered);
+    if (payment && !creditBack) {
+      fields.isLiabilitySettlement = true;
+      fields.merchant = "Credit card payment";
+    } else {
+      fields.status = "refunded";
+      fields.isBankCharge = false;
+      fields.isEMI = false;
+    }
+  }
   return finalize(fields);
 }

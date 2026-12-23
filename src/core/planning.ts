@@ -4,10 +4,12 @@ import {
   addMonths,
   dayDistance,
   monthsUntil,
+  salaryCycleContains,
   yearMonthContaining,
   yearMonthContains,
   yearMonthLabel,
 } from "./calendar";
+import type { SalaryCycle } from "./calendar";
 import { merchantKey } from "./merchant";
 import { displayPaise } from "./money";
 import { milliRatio, saturatingAdd, saturatingMultiply } from "./paiseMath";
@@ -39,13 +41,18 @@ function sum(rows: Transaction[]): number {
   return rows.reduce((total, txn) => saturatingAdd(total, txn.amountPaise), 0);
 }
 
-export function summarizeMonth(
-  transactions: Transaction[],
+function includedInCycle(transactions: Transaction[], cycle: SalaryCycle, currencyCode: string): Transaction[] {
+  return transactions.filter(
+    (txn) => affectsTotals(txn) && txn.currencyCode === currencyCode && salaryCycleContains(cycle, txn.transactionDate),
+  );
+}
+
+function summarizeRows(
+  rows: Transaction[],
   month: YearMonth,
-  currencyCode = "INR",
-  availableBalancePaise: number | null = null,
+  currencyCode: string,
+  availableBalancePaise: number | null,
 ): MonthlyFigures {
-  const rows = included(transactions, month, currencyCode);
   const income = sum(rows.filter((txn) => txn.flags.countsAsIncome));
   const investment = sum(rows.filter((txn) => txn.flags.countsAsInvestment));
   const grossExpense = sum(rows.filter((txn) => txn.flags.countsAsConsumptionExpense));
@@ -64,6 +71,66 @@ export function summarizeMonth(
     bankCashFlowPaise: bank,
     availableBalancePaise,
   };
+}
+
+export function summarizeMonth(
+  transactions: Transaction[],
+  month: YearMonth,
+  currencyCode = "INR",
+  availableBalancePaise: number | null = null,
+): MonthlyFigures {
+  return summarizeRows(included(transactions, month, currencyCode), month, currencyCode, availableBalancePaise);
+}
+
+/**
+ * Figures for one salary cycle (e.g. 28 Nov – 27 Dec). When an opening
+ * balance is supplied, available/closing balance = opening + bank cash flow.
+ */
+export function summarizeSalaryCycle(
+  transactions: Transaction[],
+  cycle: SalaryCycle,
+  currencyCode = "INR",
+  openingBalancePaise: number | null = null,
+): MonthlyFigures {
+  const figures = summarizeRows(
+    includedInCycle(transactions, cycle, currencyCode),
+    cycle.startYearMonth,
+    currencyCode,
+    null,
+  );
+  const closing = openingBalancePaise == null ? null : saturatingAdd(openingBalancePaise, figures.bankCashFlowPaise);
+  return {
+    ...figures,
+    availableBalancePaise: closing,
+    openingBalancePaise,
+    closingBalancePaise: closing,
+    periodStart: cycle.startDate,
+    periodEnd: cycle.endDate,
+  };
+}
+
+export function categoryTotalsInCycle(
+  transactions: Transaction[],
+  cycle: SalaryCycle,
+  catalog: CategoryCatalog = CategoryCatalog.standard(),
+  currencyCode = "INR",
+): CategoryTotal[] {
+  const rows = includedInCycle(transactions, cycle, currencyCode);
+  const sums = new Map<string, number>();
+  for (const txn of rows.filter((item) => item.flags.countsAsConsumptionExpense)) {
+    sums.set(txn.categoryID, saturatingAdd(sums.get(txn.categoryID) ?? 0, txn.amountPaise));
+  }
+  for (const txn of rows.filter((item) => item.flags.reducesConsumptionExpense)) {
+    const reduced = (sums.get(txn.categoryID) ?? 0) - txn.amountPaise;
+    sums.set(txn.categoryID, Math.max(0, reduced));
+  }
+  return Array.from(sums.keys())
+    .sort()
+    .flatMap((id) => {
+      const paise = sums.get(id) ?? 0;
+      if (paise <= 0) return [];
+      return [{ categoryID: id, name: catalog.name(id), paise }];
+    });
 }
 
 export function categoryTotals(

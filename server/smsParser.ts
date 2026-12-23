@@ -1,5 +1,5 @@
 import { nowIso } from "../src/core/calendar";
-import { CategoryCatalog, classifyMerchant } from "../src/core/category";
+import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { parseBankDate } from "../src/core/dateParser";
 import { parsePaise } from "../src/core/money";
 import { parseTypedPayment } from "../src/core/typedEntry";
@@ -24,10 +24,24 @@ function extractCardLast4(text: string): string | null {
   return match ? match[1] : null;
 }
 
+/** Which card an alert refers to, by whichever phrase appears first (subject/body). */
+function detectCardKind(text: string): "credit" | "debit" | null {
+  const creditAt = text.search(/\bcredit\s*card\b|\bcc\b/i);
+  const debitAt = text.search(/\bdebit\s*card\b|\batm\b|\bpos\b/i);
+  if (creditAt < 0 && debitAt < 0) return null;
+  if (debitAt < 0 || (creditAt >= 0 && creditAt <= debitAt)) return "credit";
+  return "debit";
+}
+
 function detectMethod(text: string): PaymentMethod {
+  // Explicit card alerts (e.g. ICICI email subjects) win over UPI: a credit
+  // card spend via UPI must land on the card, and a debit card spend belongs
+  // to the savings account.
+  const cardKind = detectCardKind(text);
+  if (cardKind === "credit") return "Credit Card";
+  if (cardKind === "debit") return "Debit Card";
+  if (/\b(fund\s*transfer|neft|imps|rtgs)\b/i.test(text)) return "Bank Transfer";
   if (/\b(upi|vpa|gpay|phonepe|paytm|bhim|@ok|@ybl|@ibl|@axl)\b/i.test(text)) return "UPI";
-  if (/\bcredit\s*card\b|\bcc\b/i.test(text)) return "Credit Card";
-  if (/\bdebit\s*card\b|\batm\b|\bpos\b/i.test(text)) return "Debit Card";
   if (/\b(imps|neft|rtgs)\b/i.test(text)) return "Bank Transfer";
   if (/\bnet\s*banking\b/i.test(text)) return "Net Banking";
   if (/\bwallet\b/i.test(text)) return "Wallet";
@@ -115,24 +129,33 @@ export function parseIngestText(
   if (looksLikeBankSms) {
     const amountPaise = extractAmountPaise(text);
     if (!amountPaise) return null;
-    const transactionType = detectType(text);
+    // "Payment received on your ICICI Bank Credit Card" — money arriving to
+    // settle the card bill, i.e. a liability settlement, not income.
+    const isCardPaymentReceived =
+      /\bpayment\b[^.;]{0,140}\breceived\b[^.;]{0,140}\bcredit\s*card\b/i.test(text) ||
+      /\bcredit\s*card\b[^.;]{0,140}\bpayment\b[^.;]{0,140}\breceived\b/i.test(text);
+    const transactionType = isCardPaymentReceived ? "Transfer" : detectType(text);
     const detectedMethod = detectMethod(text);
     const mentionedLast4 = extractCardLast4(text);
-    const matchedCard = knownCard(mentionedLast4);
+    // A debit card alert is savings-account activity, never a credit card
+    // spend — even if its last 4 digits happen to match a saved card.
+    const matchedCard = detectCardKind(text) === "debit" ? null : knownCard(mentionedLast4);
     const paymentMethod: PaymentMethod = matchedCard ? "Credit Card" : detectedMethod;
-    const merchant = extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment");
+    const merchant = isCardPaymentReceived
+      ? "Credit card payment"
+      : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment");
     const transactionDate = extractDate(text, referenceIso);
     const byMerchant = classifyMerchant(merchant, catalog, learnedCategoryID);
     const classified = byMerchant.isCertain ? byMerchant : classifyMerchant(`${merchant} ${text}`, catalog, learnedCategoryID);
     return {
       amountPaise,
       merchant,
-      categoryID: classified.categoryID,
+      categoryID: isCardPaymentReceived ? CategoryID.creditCardPayment : classified.categoryID,
       transactionType,
       paymentMethod,
       transactionDate,
       notes: text.slice(0, 240),
-      cardLast4: matchedCard ?? (paymentMethod === "Credit Card" || paymentMethod === "Debit Card" ? mentionedLast4 : null),
+      cardLast4: paymentMethod === "Credit Card" ? matchedCard ?? mentionedLast4 : null,
     };
   }
 

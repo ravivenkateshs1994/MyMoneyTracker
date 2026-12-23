@@ -1,6 +1,6 @@
 # MyMoneyTracker
 
-MyMoneyTracker is a personal finance React web app. The UI runs on this computer at `http://127.0.0.1:5173`. The ledger is stored in your Supabase Postgres database. A PIN hash gates the local API.
+MyMoneyTracker is a personal finance React web app. The local Node server serves the built UI and API on this computer at `http://127.0.0.1:8787`. The ledger is stored in your Supabase Postgres database. A PIN hash gates the local API.
 
 ```powershell
 npm install
@@ -20,7 +20,7 @@ copy .env.example .env
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. Set a PIN, then use Home, Payments, Insights, Split, and Plan.
+Open `http://127.0.0.1:8787`. Set a PIN, then use Home, Payments, Insights, Split, and Plan.
 
 If `data/mymoneytracker.sqlite` still exists and Supabase is empty, the server copies that ledger once and leaves the sqlite file in place.
 

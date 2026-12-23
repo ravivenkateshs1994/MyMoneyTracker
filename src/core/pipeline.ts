@@ -4,7 +4,7 @@ import { findDuplicate, findReferenceConflict } from "./duplicates";
 import { newId } from "./ids";
 import { refundOriginal, reversalOriginal, transferCounterpart } from "./linker";
 import { cleanedDisplay, merchantKey } from "./merchant";
-import { emptyFields, statementFieldsFromRow } from "./fields";
+import { cardStatementFieldsFromRow, emptyFields, statementFieldsFromRow } from "./fields";
 import type {
   MerchantCategoryLearningStore,
   OwnAccountProviding,
@@ -20,6 +20,7 @@ import type {
   ManualEntry,
   PaymentMethod,
   ReviewItem,
+  StatementContext,
   StatementRow,
   Transaction,
   TransactionSource,
@@ -62,8 +63,8 @@ export class IngestionPipeline {
     return this.repository.all();
   }
 
-  planStatement(statement: StatementRow, existing: Transaction[]): IngestionOutcome {
-    const built = makeStatementFields(statement);
+  planStatement(statement: StatementRow, existing: Transaction[], context: StatementContext | null = null): IngestionOutcome {
+    const built = makeStatementFields(statement, context);
     return this.interpretFields({
       fields: built.fields,
       confidenceMilli: built.confidenceMilli,
@@ -73,12 +74,13 @@ export class IngestionPipeline {
       userEntered: false,
       forceReview: false,
       noteOverride: null,
+      cardStatement: context != null,
     }).outcome;
   }
 
-  ingestStatement(statement: StatementRow): IngestionOutcome {
+  ingestStatement(statement: StatementRow, context: StatementContext | null = null): IngestionOutcome {
     const existing = this.repository.all();
-    const built = makeStatementFields(statement);
+    const built = makeStatementFields(statement, context);
     const result = this.interpretFields({
       fields: built.fields,
       confidenceMilli: built.confidenceMilli,
@@ -88,6 +90,7 @@ export class IngestionPipeline {
       userEntered: false,
       forceReview: false,
       noteOverride: null,
+      cardStatement: context != null,
     });
     this.apply(result);
     return result.outcome;
@@ -171,9 +174,14 @@ export class IngestionPipeline {
     if (patch.cardLast4 !== undefined) txn.cardLast4 = patch.cardLast4;
     txn.direction = txn.transactionType === "Income" || txn.transactionType === "Refund" ? "credit" : "debit";
     txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.categoryID);
-    this.repository.upsert(txn);
     const review = this.reviewQueue.pending().find((item) => item.id === id);
-    if (review) this.reviewQueue.upsert({ ...review, transaction: txn });
+    if (patch.categoryID != null && txn.reviewStatus === "pendingReview") {
+      txn.reviewStatus = "confirmed";
+      if (review) this.reviewQueue.remove(id);
+    } else if (review) {
+      this.reviewQueue.upsert({ ...review, transaction: txn });
+    }
+    this.repository.upsert(txn);
     if (txn.reviewStatus === "confirmed" && (txn.transactionType === "Expense" || txn.transactionType === "Investment")) {
       this.learn(txn.merchant, txn.categoryID);
     }
@@ -237,6 +245,7 @@ export class IngestionPipeline {
     noteOverride: string | null;
     forcedCategoryID?: string;
     forcedType?: TransactionType;
+    cardStatement?: boolean;
   }): Interpretation {
     const fields = input.fields;
     if (fields.sensitiveCredentialMessage) {
@@ -343,12 +352,17 @@ export class IngestionPipeline {
     const duplicate = findDuplicate(probe, input.existing);
     if (duplicate) {
       const writes: Transaction[] = [];
-      if (duplicate.shouldCopyReference) {
-        const prior = input.existing.find((item) => item.id === duplicate.existingID);
-        if (prior) {
-          prior.bankReferenceID = probe.bankReferenceID;
-          writes.push(prior);
-        }
+      const prior = input.existing.find((item) => item.id === duplicate.existingID);
+      if (prior && duplicate.shouldCopyReference) {
+        prior.bankReferenceID = probe.bankReferenceID;
+        writes.push(prior);
+      }
+      // The bank-side copy of a card bill payment is linked to the card being paid.
+      if (prior && probe.cardLast4 && !prior.cardLast4) {
+        const linkedCopy = { ...prior, cardLast4: probe.cardLast4 };
+        const at = writes.indexOf(prior);
+        if (at >= 0) writes[at] = linkedCopy;
+        else writes.push(linkedCopy);
       }
       return { outcome: { kind: "duplicate", existingID: duplicate.existingID, candidate: probe }, additionalWrites: writes };
     }
@@ -374,6 +388,7 @@ export class IngestionPipeline {
         !input.ambiguous &&
         !fields.ambiguousAmount;
       requiresReview = !clearRefund;
+      if (input.cardStatement && fields.dateIsExplicit && !fields.ambiguousAmount) requiresReview = false;
     }
 
     if (assessment.type === "Reversal") {
@@ -554,10 +569,10 @@ export class IngestionPipeline {
   }
 }
 
-export function makeStatementFields(row: StatementRow): {
+export function makeStatementFields(row: StatementRow, context: StatementContext | null = null): {
   fields: ExtractedFields;
   confidenceMilli: number;
   ambiguous: boolean;
 } {
-  return statementFieldsFromRow(row);
+  return context ? cardStatementFieldsFromRow(row, context) : statementFieldsFromRow(row);
 }
