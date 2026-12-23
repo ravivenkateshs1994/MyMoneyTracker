@@ -27,6 +27,7 @@ export const categoryColors: Record<string, string> = {
   housing: "#c2482f",
   rent: "#c2482f",
   electricity: "#e0a31f",
+  recharge: "#0b8a95",
   utilities: "#2f9fb0",
   healthcare: "#d64560",
   education: "#3d5fc4",

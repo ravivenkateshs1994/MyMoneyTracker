@@ -55,11 +55,16 @@ export function emptyLedger(exportedAt: string): PersonalLedgerState {
 
 export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState {
   const base = emptyLedger(state.exportedAt || new Date().toISOString());
+  const existingCategories = state.categories?.length ? [...state.categories] : [...base.categories];
+  const existingIds = new Set(existingCategories.map((c) => c.id));
+  for (const std of base.categories) {
+    if (!existingIds.has(std.id)) existingCategories.push(std);
+  }
   return {
     schemaVersion: state.schemaVersion ?? base.schemaVersion,
     edition: state.edition === LEGACY_LEDGER_EDITION || !state.edition ? LEDGER_EDITION : state.edition,
     exportedAt: state.exportedAt || base.exportedAt,
-    categories: state.categories?.length ? state.categories : base.categories,
+    categories: existingCategories,
     recurringRules: state.recurringRules ?? [],
     creditCards: state.creditCards ?? [],
     incomeSources: state.incomeSources ?? [],

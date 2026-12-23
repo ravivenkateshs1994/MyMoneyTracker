@@ -176,6 +176,27 @@ Dear Customer, your ICICI Bank Debit Card ending with XX1234 was used at SWIGGY 
 Dear Customer, Your ICICI Bank Credit Card XX3002 has been used for a transaction of INR 1,250.00 on Dec 23, 2026 at 13:39:00. Info: VPS*SMS HOTELS. The Available Credit Limit is INR 6,00,000.00.`;
     const parsed = parseIngestText(email, categories, undefined, [{ last4: "3002" }]);
     expect(parsed?.merchant).toBe("VPS*SMS HOTELS");
+    expect(parsed?.categoryID).toBe(CategoryID.food);
+  });
+
+  test("smart categorisation: Recharge vs Utilities, Travel, Entertainment, Subscriptions, Bank Charges", () => {
+    const cases: Array<[string, string]> = [
+      ["Rs. 299.00 debited from A/c XX1234 to AIRTEL PREPAID on 23-Dec-2026 via UPI", CategoryID.recharge],
+      ["Rs. 1,179.00 debited from A/c XX1234 to AIRTEL XSTREAM on 23-Dec-2026 via UPI", CategoryID.utilities],
+      ["Rs. 450.00 debited from A/c XX1234 to TATA PLAY on 23-Dec-2026 via UPI", CategoryID.utilities],
+      ["Rs. 5,400.00 spent on Credit Card XX3002 at INDIGO AIRLINES on 23-Dec-2026", CategoryID.travel],
+      ["Rs. 640.00 spent on Credit Card XX3002 at BOOKMYSHOW on 23-Dec-2026", CategoryID.entertainment],
+      ["Rs. 1,699.00 spent on Credit Card XX3002 at OPENAI CHATGPT on 23-Dec-2026", CategoryID.subscriptions],
+      ["Rs. 590.00 debited from Credit Card XX3002 for ANNUAL FEE on 23-Dec-2026", CategoryID.bankCharges],
+      ["Rs. 5,000.00 debited from A/c XX1234 to SAFEGOLD on 23-Dec-2026 via UPI", CategoryID.investments],
+      ["Rs. 10,000.00 debited from A/c XX1234 for IWISH RD on 23-Dec-2026", CategoryID.investments],
+      ["Rs. 15,000.00 debited from A/c XX1234 towards PPF on 23-Dec-2026", CategoryID.investments],
+      ["Rs. 2,500.00 debited from A/c XX1234 to TICKERTAPE on 23-Dec-2026 via UPI", CategoryID.investments],
+    ];
+    for (const [text, expected] of cases) {
+      const parsed = parseIngestText(text, categories, undefined, [{ last4: "3002" }]);
+      expect(parsed?.categoryID).toBe(expected);
+    }
   });
 
   test("ignores OTP emails", () => {

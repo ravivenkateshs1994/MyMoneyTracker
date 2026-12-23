@@ -53,8 +53,8 @@ describe("Money and merchants", () => {
       ["Zepto", CategoryID.groceries],
       ["Blinkit", CategoryID.groceries],
       ["BigBasket", CategoryID.groceries],
-      ["Jio", CategoryID.utilities],
-      ["Airtel", CategoryID.utilities],
+      ["Jio", CategoryID.recharge],
+      ["Airtel", CategoryID.recharge],
       ["Netflix", CategoryID.subscriptions],
       ["Spotify", CategoryID.subscriptions],
     ];
