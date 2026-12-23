@@ -19,7 +19,7 @@ export const DEMO_IDS = [
   "00000000-0000-0000-0000-000000000103",
 ];
 
-const DEMO_NOTE = "Demo data. Nothing here is saved to your ledger.";
+const DEMO_NOTE = "Demo data. Nothing here is saved to MoneyTracker.";
 
 interface DemoCard {
   id: string;

@@ -101,14 +101,14 @@ export default function App() {
     localStatus().then((status) => setUsername(status.username)).catch(() => undefined);
     LedgerSession.open()
       .then(setSession)
-      .catch((reason) => setError(reason instanceof Error ? reason.message : "The ledger could not be opened."));
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
   }, [unlocked]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <LedgerSkeleton label="Checking session" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => setUnlocked(true)} />;
-  if (!session) return <LedgerSkeleton label="Syncing your ledger" />;
+  if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
       <Onboarding
@@ -639,7 +639,7 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
   return (
     <Gate>
       <h1>See where the month is headed.</h1>
-      <p>Type a payment, set a monthly budget, and import a bank statement. The ledger is stored in your Supabase project.</p>
+      <p>Type a payment, set a monthly budget, and import a bank statement. Your MoneyTracker data is stored in your Supabase project.</p>
       <Field label="Monthly budget (₹)">
         <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="60000" />
       </Field>
@@ -776,7 +776,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
           <div className="demo-banner" role="status">
             <div>
               <strong>Demo mode</strong>
-              <span>You're viewing sample data. Changes here aren't saved, and your real ledger is untouched.</span>
+              <span>You're viewing sample data. Changes here aren't saved, and your real MoneyTracker data is untouched.</span>
             </div>
             <button
               type="button"
@@ -784,7 +784,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
                 session.setDemoMode(false);
                 await session.persist();
                 refresh();
-                notify("Demo mode off · showing your ledger");
+                notify("Demo mode off · showing your MoneyTracker data");
               }}
             >
               Exit demo
@@ -2010,7 +2010,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
   const removeCard = (card: CreditCardAccount) => {
     setConfirmState({
       title: `Remove ${card.name} ··${card.last4}?`,
-      message: "Its payments stay in your ledger, but the card tile and statement summary will be removed.",
+      message: "Its payments stay in MoneyTracker, but the card tile and statement summary will be removed.",
       confirmLabel: "Remove card",
       danger: true,
       requireMfa: true,
@@ -2733,7 +2733,7 @@ const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; title: string; subtitle:
   { id: "general", title: "General & Categories", subtitle: "Display name, demo mode and custom spending categories" },
   { id: "sb", title: "Savings Account", subtitle: "Bank details, starting balance, statements & export" },
   { id: "cards", title: "Credit Cards", subtitle: "Clear credit card transactions & imported statement balances" },
-  { id: "backup", title: "Encrypted Backup & Restore", subtitle: "Download or restore a passphrase-encrypted ledger backup" },
+  { id: "backup", title: "Encrypted Backup & Restore", subtitle: "Download or restore a passphrase-encrypted MoneyTracker backup" },
   { id: "security", title: "Security & Session", subtitle: "Two-factor authentication (MFA) and sign out" },
   { id: "reset", title: "Start over (all data)", subtitle: "Export all payments CSV or wipe every transaction" },
 ];
@@ -2839,7 +2839,7 @@ function SettingsForm({
       {activeSection == null ? <p className="settings-pane-empty caption">Choose a section on the left.</p> : null}
 
       <SettingsAccordion id="general" {...acc}>
-        <p className="settings-hint">Your account is signed in and your ledger syncs to Supabase.</p>
+        <p className="settings-hint">Your account is signed in and MoneyTracker syncs to Supabase.</p>
         <div className="settings-field">
           <label htmlFor="settings-display-name">Display name</label>
           <div className="settings-inline">
@@ -2882,7 +2882,7 @@ function SettingsForm({
         <label className="settings-toggle">
           <div>
             <strong>Demo mode</strong>
-            <span>Explore the app with three months of realistic sample data: salary, bills, two credit cards and a budget. Your real ledger is set aside untouched, and nothing you change in demo mode is saved.</span>
+            <span>Explore the app with three months of realistic sample data: salary, bills, two credit cards and a budget. Your real MoneyTracker data is set aside untouched, and nothing you change in demo mode is saved.</span>
           </div>
           <input
             type="checkbox"
@@ -2958,7 +2958,7 @@ function SettingsForm({
 
       <SettingsAccordion id="sb" {...acc}>
         <h3 className="settings-section-title" style={{ margin: 0 }}>Account details</h3>
-        <p className="settings-hint">Shown on your Home balance card, for example "HDFC Bank ••2049". Saved with your ledger in Supabase.</p>
+        <p className="settings-hint">Shown on your Home balance card, for example "HDFC Bank ••2049". Saved in MoneyTracker (Supabase).</p>
         <div className="settings-grid-2">
           <div className="settings-field">
             <label htmlFor="settings-sb-bank">Bank name</label>
@@ -3185,13 +3185,13 @@ function SettingsForm({
               if (!pending) return;
               setConfirmState({
                 title: "Replace all data?",
-                message: "Replace all existing ledger data with this backup? This cannot be undone.",
+                message: "Replace all existing MoneyTracker data with this backup? This cannot be undone.",
                 confirmLabel: "Replace all data",
                 danger: true,
                 onConfirm: async () => {
                   try {
                     await session.restore(pending, password, true);
-                    setMessage("Ledger data was replaced from backup.");
+                    setMessage("MoneyTracker data was replaced from backup.");
                     refresh();
                   } catch (reason) {
                     setMessage(reason instanceof Error ? reason.message : "Replace failed.");
@@ -3212,7 +3212,7 @@ function SettingsForm({
         <div className="settings-account-row">
           <div>
             <h3 className="settings-section-title">Session</h3>
-            <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out and lock your ledger on this device.</p>
+            <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out and lock MoneyTracker on this device.</p>
           </div>
           <button className="primary" onClick={() => void onLock()}>Sign out</button>
         </div>

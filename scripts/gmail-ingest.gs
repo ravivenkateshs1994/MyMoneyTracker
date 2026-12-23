@@ -39,7 +39,8 @@ function syncBankEmails() {
   let picked = 0, saved = 0, duplicates = 0, ignored = 0, failed = 0;
 
   for (const thread of threads) {
-    let allHandled = true;
+    let shouldLabel = false;
+    let allOk = true;
     for (const msg of thread.getMessages()) {
       picked += 1;
       const dateStr = Utilities.formatDate(msg.getDate(), "Asia/Kolkata", "dd-MM-yyyy HH:mm");
@@ -48,6 +49,7 @@ function syncBankEmails() {
       if (!body) {
         ignored += 1;
         Logger.log("[IGNORED] " + dateStr + " | " + subject + " (empty body)");
+        allOk = false;
         continue;
       }
 
@@ -74,25 +76,29 @@ function syncBankEmails() {
           : subject;
         if (data.added) {
           saved += 1;
+          shouldLabel = true;
           Logger.log("[SAVED] " + dateStr + " | " + detail + " | " + subject);
         } else if (data.duplicate) {
           duplicates += 1;
+          shouldLabel = true;
           Logger.log("[DUPLICATE] " + dateStr + " | " + detail + " | " + subject);
         } else {
           ignored += 1;
+          allOk = false;
           Logger.log("[IGNORED] " + dateStr + " | " + subject + " (" + (data.reason || "skipped") + ")");
         }
       } else if (code === 422) {
         ignored += 1;
+        allOk = false;
         Logger.log("[IGNORED] " + dateStr + " | " + subject + " (" + (data.error || "not a transaction") + ")");
         Logger.log("[IGNORED-BODY] " + body.replace(/\s+/g, " ").slice(0, 400));
       } else {
         failed += 1;
+        allOk = false;
         Logger.log("[FAILED " + code + "] " + dateStr + " | " + subject + " | " + raw);
-        allHandled = false;
       }
     }
-    if (allHandled) thread.addLabel(label);
+    if (shouldLabel && allOk) thread.addLabel(label);
   }
 
   Logger.log(

@@ -86,7 +86,7 @@ export class LedgerSession {
       await saveLedger(this.realState ?? this.state);
       this.lastSaveError = null;
     } catch {
-      this.lastSaveError = "The local ledger file could not be saved. Nothing was uploaded.";
+      this.lastSaveError = "MoneyTracker data could not be saved. Nothing was uploaded.";
     }
   }
 

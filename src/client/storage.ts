@@ -9,8 +9,8 @@ async function api(path: string, init?: RequestInit): Promise<Response> {
 
 export async function loadLedger(): Promise<PersonalLedgerState> {
   const response = await api("/api/ledger");
-  if (response.status === 401) throw new Error("Unlock this ledger first.");
-  if (!response.ok) throw new Error("The Supabase ledger could not be opened.");
+  if (response.status === 401) throw new Error("Sign in to MoneyTracker first.");
+  if (!response.ok) throw new Error("MoneyTracker could not be opened.");
   const parsed = normalizeLedger((await response.json()) as PersonalLedgerState);
   if (parsed.transactions.length === 0 && typeof localStorage !== "undefined") {
     const legacy = localStorage.getItem(LEGACY_KEY);
@@ -34,5 +34,5 @@ export async function saveLedger(state: PersonalLedgerState): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(normalizeLedger(state)),
   });
-  if (!response.ok) throw new Error("The Supabase ledger could not be saved.");
+  if (!response.ok) throw new Error("MoneyTracker could not be saved.");
 }

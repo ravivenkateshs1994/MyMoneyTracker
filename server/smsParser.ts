@@ -69,7 +69,7 @@ function extractAmountPaise(text: string): number | null {
 
 function cleanMerchant(raw: string): string {
   return raw
-    .replace(/\b(on|via|ref|upi|utr|avl|avail|available|bal|balance|not\s+you|call|sms|info|the\s+available)\b.*$/i, "")
+    .replace(/\b(on|via|ref|upi|utr|avl|avail|available|bal|balance|not\s+you|call\s+\d|sms\s+(?:block|stop|to\s+\d)|info|the\s+available)\b.*$/i, "")
     .replace(/[.,;:\s-]+$/, "")
     .replace(/\s+/g, " ")
     .trim()
@@ -79,7 +79,7 @@ function cleanMerchant(raw: string): string {
 function extractMerchant(text: string, fallback = "Bank Alert"): string {
   const patterns = [
     /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
-    /\bInfo\s*:\s*([A-Za-z0-9@._&*' -]{2,50})/i,
+    /\bInfo\s*:\s*([^\n.;]{2,64})/i,
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
     /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
   ];

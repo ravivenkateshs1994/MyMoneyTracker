@@ -171,6 +171,13 @@ Dear Customer, your ICICI Bank Debit Card ending with XX1234 was used at SWIGGY 
     expect(parsedLabelled?.amountPaise).toBe(48600);
   });
 
+  test("preserves full Info merchant name containing special chars and SMS", () => {
+    const email = `Transaction alert for your ICICI Bank Credit Card
+Dear Customer, Your ICICI Bank Credit Card XX3002 has been used for a transaction of INR 1,250.00 on Dec 23, 2026 at 13:39:00. Info: VPS*SMS HOTELS. The Available Credit Limit is INR 6,00,000.00.`;
+    const parsed = parseIngestText(email, categories, undefined, [{ last4: "3002" }]);
+    expect(parsed?.merchant).toBe("VPS*SMS HOTELS");
+  });
+
   test("ignores OTP emails", () => {
     const otp = "Dear Customer, 482910 is your One Time Password (OTP) for your ICICI Bank login. Do not share it with anyone.";
     expect(parseIngestText(otp, categories)).toBeNull();
