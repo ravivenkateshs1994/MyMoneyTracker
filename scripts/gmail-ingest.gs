@@ -20,9 +20,9 @@ const SYNCED_LABEL = "MyMoneySynced";
 // Set to 500 if you only want email alerts for ₹500 and below (while SMS handles > ₹500).
 const MAX_AMOUNT_RUPEES = null;
 
-// Add more bank domains inside from:(...) if needed (e.g. icicibank.com OR hdfcbank.net)
+// Add more bank alert senders inside from:(...) if needed
 const SEARCH_QUERY =
-  'from:(icicibank.com) (subject:"Transaction alert for your ICICI Bank Credit Card" OR subject:"Transaction alert for your ICICI Bank debit card" OR subject:"NEFT transaction through ICICI Bank iMobile" OR subject:"Payment received on your ICICI Bank Credit Card" OR subject:"Transaction alert for Fund Transfer on ICICI Bank using iMobile" OR "debited" OR "credited" OR "used for a transaction" OR "spent on") -label:' +
+  'from:(alert@icici.bank.in OR credit_cards@icici.bank.in OR customernotification@icici.bank.in) (subject:"Transaction alert for your ICICI Bank Credit Card" OR subject:"Transaction alert for your ICICI Bank debit card" OR subject:"NEFT transaction through ICICI Bank iMobile" OR subject:"Payment received on your ICICI Bank Credit Card" OR subject:"Transaction alert for Fund Transfer on ICICI Bank using iMobile") -label:' +
   SYNCED_LABEL +
   " newer_than:7d";
 
@@ -33,13 +33,23 @@ function syncBankEmails() {
   let label = GmailApp.getUserLabelByName(SYNCED_LABEL);
   if (!label) label = GmailApp.createLabel(SYNCED_LABEL);
 
+  Logger.log("Query: " + SEARCH_QUERY);
   const threads = GmailApp.search(SEARCH_QUERY, 0, 25);
+  Logger.log("Matched threads: " + threads.length);
+  let picked = 0, saved = 0, duplicates = 0, ignored = 0, failed = 0;
+
   for (const thread of threads) {
     let allHandled = true;
     for (const msg of thread.getMessages()) {
+      picked += 1;
+      const dateStr = Utilities.formatDate(msg.getDate(), "Asia/Kolkata", "dd-MM-yyyy HH:mm");
       const subject = (msg.getSubject() || "").trim();
       const body = (msg.getPlainBody() || "").trim();
-      if (!body) continue;
+      if (!body) {
+        ignored += 1;
+        Logger.log("[IGNORED] " + dateStr + " | " + subject + " (empty body)");
+        continue;
+      }
 
       const payload = { text: subject ? subject + "\n" + body : body };
       if (MAX_AMOUNT_RUPEES != null) payload.maxAmountRupees = MAX_AMOUNT_RUPEES;
@@ -53,12 +63,43 @@ function syncBankEmails() {
       });
 
       const code = res.getResponseCode();
-      // 200 = added or duplicate; 422 = non-transaction email (OTP/promo) -> skip & label
-      if (code !== 200 && code !== 422) {
-        Logger.log("Failed (" + code + "): " + res.getContentText());
+      const raw = res.getContentText();
+      let data = {};
+      try { data = JSON.parse(raw); } catch (_) {}
+
+      if (code === 200) {
+        const txn = data.transaction;
+        const detail = txn
+          ? txn.merchant + " ₹" + (txn.amountPaise / 100).toFixed(2)
+          : subject;
+        if (data.added) {
+          saved += 1;
+          Logger.log("[SAVED] " + dateStr + " | " + detail + " | " + subject);
+        } else if (data.duplicate) {
+          duplicates += 1;
+          Logger.log("[DUPLICATE] " + dateStr + " | " + detail + " | " + subject);
+        } else {
+          ignored += 1;
+          Logger.log("[IGNORED] " + dateStr + " | " + subject + " (" + (data.reason || "skipped") + ")");
+        }
+      } else if (code === 422) {
+        ignored += 1;
+        Logger.log("[IGNORED] " + dateStr + " | " + subject + " (" + (data.error || "not a transaction") + ")");
+        Logger.log("[IGNORED-BODY] " + body.replace(/\s+/g, " ").slice(0, 400));
+      } else {
+        failed += 1;
+        Logger.log("[FAILED " + code + "] " + dateStr + " | " + subject + " | " + raw);
         allHandled = false;
       }
     }
     if (allHandled) thread.addLabel(label);
   }
+
+  Logger.log(
+    "Summary — Picked: " + picked +
+    " | Saved: " + saved +
+    " | Duplicate: " + duplicates +
+    " | Ignored: " + ignored +
+    " | Failed: " + failed
+  );
 }

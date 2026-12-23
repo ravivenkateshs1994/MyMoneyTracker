@@ -1,7 +1,7 @@
 import { CategoryCatalog } from "../core/category";
 import { indiaDateString, indiaParts, nowIso } from "../core/calendar";
 import { affectsTotals } from "../core/types";
-import { DEMO_IDS, demoTransactions } from "../core/demo";
+import { DEMO_IDS, demoLedger } from "../core/demo";
 import { newId } from "../core/ids";
 import { addingNewRecords, emptyLedger, normalizeLedger, previewRestore, replacingAll } from "../core/ledger";
 import { makeOwnAccount } from "../core/ownAccount";
@@ -48,6 +48,7 @@ export class LedgerSession {
     const state = await loadLedger();
     const session = new LedgerSession(state);
     if (session.applyDueRecurring() > 0) await session.persist();
+    if (state.settings?.demoModeEnabled) session.setDemoMode(true);
     return session;
   }
 
@@ -66,25 +67,48 @@ export class LedgerSession {
       ownAccounts: this.accounts.accounts(),
       recurringRules: this.state.recurringRules ?? [],
       creditCards: this.state.creditCards ?? [],
-      emis: this.state.emis ?? [],
-      bills: this.state.bills ?? [],
-      splitGroups: this.state.splitGroups ?? [],
-      splitExpenses: this.state.splitExpenses ?? [],
-      lentBorrowed: this.state.lentBorrowed ?? [],
       incomeSources: this.state.incomeSources ?? [],
-      trips: this.state.trips ?? [],
       savingsStartingBalance: this.state.savingsStartingBalance ?? null,
+      savingsAccount: this.state.savingsAccount ?? null,
     };
+  }
+
+  /** The user's real ledger, set aside while demo mode is showing sample data. */
+  private realState: PersonalLedgerState | null = null;
+
+  get isDemo(): boolean {
+    return this.realState != null;
   }
 
   async persist(): Promise<void> {
     this.state = this.snapshot();
     try {
-      await saveLedger(this.state);
+      await saveLedger(this.realState ?? this.state);
       this.lastSaveError = null;
     } catch {
       this.lastSaveError = "The local ledger file could not be saved. Nothing was uploaded.";
     }
+  }
+
+  setSavingsAccount(bankName: string, last4: string): string | null {
+    const name = bankName.trim();
+    const digits = last4.trim();
+    if (!name && !digits) {
+      this.state.savingsAccount = null;
+      return null;
+    }
+    if (digits && !/^\d{4}$/.test(digits)) return "Use exactly 4 digits for the account number.";
+    this.state.savingsAccount = { bankName: name || "Savings account", last4: digits || null };
+    return null;
+  }
+
+  setDisplayName(name: string): void {
+    const trimmed = name.trim();
+    this.state.settings.displayName = trimmed ? trimmed : null;
+  }
+
+  setLiquidGlass(enabled: boolean): void {
+    this.state.settings.liquidGlassEnabled = enabled;
   }
 
   addCash(entry: ManualCashEntry): IngestionOutcome {
@@ -197,7 +221,29 @@ export class LedgerSession {
   ): void {
     this.state.creditCards = (this.state.creditCards ?? []).map((card) => {
       if (card.id !== cardID) return card;
-      if (card.statementDate && Date.parse(card.statementDate) > Date.parse(input.periodEnd)) return card;
+      const existing = [...(card.statements ?? [])];
+      if (card.statementDate && card.statementDuePaise != null && !existing.some((item) => item.statementDate === card.statementDate)) {
+        existing.push({
+          statementDate: card.statementDate,
+          dueDate: card.dueDate ?? null,
+          totalDuePaise: card.statementDuePaise,
+          estimated: Boolean(card.statementDueEstimated),
+        });
+      }
+      const nextRecord = {
+        statementDate: input.periodEnd,
+        dueDate: input.dueDate,
+        totalDuePaise: input.duePaise,
+        estimated: input.estimated,
+      };
+      const statements = [
+        ...existing.filter((item) => item.statementDate !== input.periodEnd),
+        nextRecord,
+      ].sort((a, b) => Date.parse(b.statementDate) - Date.parse(a.statementDate));
+
+      if (card.statementDate && Date.parse(card.statementDate) > Date.parse(input.periodEnd)) {
+        return { ...card, statements };
+      }
       const billDay = Math.min(28, Math.max(1, indiaParts(input.periodEnd).day));
       return {
         ...card,
@@ -206,6 +252,7 @@ export class LedgerSession {
         statementDuePaise: input.duePaise,
         statementDueEstimated: input.estimated,
         dueDate: input.dueDate,
+        statements,
       };
     });
   }
@@ -226,6 +273,7 @@ export class LedgerSession {
       statementDuePaise: null,
       statementDueEstimated: false,
       dueDate: null,
+      statements: [],
     }));
     return removed;
   }
@@ -256,6 +304,7 @@ export class LedgerSession {
       statementDuePaise: null,
       statementDueEstimated: false,
       dueDate: null,
+      statements: [],
     }));
     this.state.savingsStartingBalance = null;
     return count;
@@ -350,34 +399,43 @@ export class LedgerSession {
   }
 
   visibleTransactions() {
-    const all = this.repository.all();
-    if (this.state.settings.demoModeEnabled) {
-      const demos = all.filter((txn) => DEMO_IDS.includes(txn.id));
-      return demos.length > 0 ? demos : demoTransactions();
-    }
-    return all.filter((txn) => !DEMO_IDS.includes(txn.id));
+    return this.repository.all().filter((txn) => !DEMO_IDS.includes(txn.id));
   }
 
+  /**
+   * Demo mode swaps in a separate sample ledger. The real ledger is kept aside
+   * and is the only thing persisted, so demo edits never reach the database.
+   */
   setDemoMode(enabled: boolean): void {
-    if (enabled) {
-      for (const transaction of demoTransactions()) this.repository.upsert(transaction);
-    } else {
-      for (const id of DEMO_IDS) this.repository.delete(id);
+    if (enabled && !this.realState) {
+      const real = this.snapshot();
+      this.realState = {
+        ...real,
+        transactions: real.transactions.filter((txn) => !DEMO_IDS.includes(txn.id)),
+        settings: { ...real.settings, demoModeEnabled: true },
+      };
+      this.hydrate(demoLedger(this.realState));
+    } else if (!enabled && this.realState) {
+      const real = { ...this.realState, settings: { ...this.realState.settings, demoModeEnabled: false } };
+      this.realState = null;
+      this.hydrate(real);
+    } else if (!enabled) {
+      this.state.settings.demoModeEnabled = false;
     }
-    this.state.settings.demoModeEnabled = enabled;
   }
 
   async exportEncrypted(password: string): Promise<Uint8Array> {
-    return exportBackup(this.snapshot(), password);
+    return exportBackup(this.realState ?? this.snapshot(), password);
   }
 
   async inspectBackup(archive: Uint8Array, password: string): Promise<RestorePreview> {
     const incoming = await restoreBackup(archive, password);
-    return previewRestore(this.snapshot(), incoming);
+    return previewRestore(this.realState ?? this.snapshot(), incoming);
   }
 
   async restore(archive: Uint8Array, password: string, replaceAll: boolean): Promise<void> {
     const incoming = await restoreBackup(archive, password);
+    if (this.realState) this.setDemoMode(false);
     const next = replaceAll ? replacingAll(incoming) : addingNewRecords(this.snapshot(), incoming);
     this.hydrate(next);
     await this.persist();

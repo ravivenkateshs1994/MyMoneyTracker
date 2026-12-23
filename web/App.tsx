@@ -45,10 +45,10 @@ import {
 } from "./icons";
 
 type Tab = "home" | "payments" | "cards" | "insights" | "plan";
-type PlanPage = "hub" | "budget" | "income" | "goals" | "import" | "settings";
+type PlanPage = "hub" | "budget" | "income" | "import" | "settings";
 type PayFilter = "all" | "spent" | "received";
 
-const PLAN_SUBPAGES = new Set<PlanPage>(["budget", "income", "goals", "import", "settings"]);
+const PLAN_SUBPAGES = new Set<PlanPage>(["budget", "income", "import", "settings"]);
 
 function routeFromPath(pathname: string): { tab: Tab; planPage: PlanPage } {
   const parts = pathname.replace(/^\/+|\/+$/g, "").toLowerCase().split("/").filter(Boolean);
@@ -172,7 +172,7 @@ function LedgerSkeleton({ label }: { label: string }) {
         {route.tab === "payments" ? <SavingsSkeleton /> : null}
         {route.tab === "cards" ? <CardsSkeleton /> : null}
         {route.tab === "insights" ? <InsightsSkeleton /> : null}
-        {route.tab === "plan" ? <PlanSkeleton /> : null}
+        {route.tab === "plan" ? <PlanSkeleton page={route.planPage} /> : null}
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
         {NAV_ITEMS.map(([id, , shortLabel, icon]) => (
@@ -243,21 +243,33 @@ function SkPills({ widths }: { widths: number[] }) {
 function HomeSkeleton() {
   return (
     <>
-      <div className="skel-row-between" style={{ marginBottom: 14 }}>
-        <SkLine w={180} h={22} />
-        <div className="skel-row-between" style={{ gap: 8 }}>
-          <span className="skel skel-circle" style={{ width: 36, height: 36 }} />
-          <span className="skel skel-pill" style={{ width: 110, height: 36 }} />
+      <div className="skel-row-between" style={{ marginBottom: 10 }}>
+        <div>
+          <SkLine w={90} h={11} style={{ marginBottom: 8 }} />
+          <SkLine w={120} h={22} />
         </div>
       </div>
       <SkLine w={140} h={11} style={{ marginBottom: 14 }} />
       <div className="skel-grid">
         <div className="skel-col">
+          <div className="skel-balance">
+            <SkLine w={130} h={11} dark />
+            <SkLine w={210} h={34} dark style={{ margin: "10px 0 14px" }} />
+            <div className="skel-balance-chips">
+              <span className="skel dark" />
+              <span className="skel dark" />
+            </div>
+            <SkLine w="100%" h={8} dark style={{ marginTop: 16 }} />
+            <div className="skel-row-between" style={{ marginTop: 8 }}>
+              <SkLine w={90} h={10} dark />
+              <SkLine w={120} h={10} dark />
+            </div>
+          </div>
           <div className="skel-week">
             {Array.from({ length: 7 }, (_, i) => (
               <div key={i} className="skel-week-day">
                 <SkLine w={10} h={9} />
-                <span className={`skel skel-circle ${i === 6 ? "focus" : ""}`} style={{ width: 38, height: 38 }} />
+                <span className="skel skel-circle" style={{ width: 38, height: 38 }} />
               </div>
             ))}
           </div>
@@ -265,13 +277,10 @@ function HomeSkeleton() {
             <SkLine w={160} h={30} />
             <SkLine w={230} h={42} />
           </div>
-          <SkLine w={200} h={13} />
-          <div className="skel skel-bar" />
           <span className="skel skel-pill" style={{ width: 170, height: 34 }} />
           <div className="card">
             <SkLine w={100} h={16} style={{ marginBottom: 14 }} />
-            <div className="skel-inset"><SkLine w="52%" /><SkLine w={44} h={26} /></div>
-            <div className="skel-inset"><SkLine w="60%" /><SkLine w={44} h={26} /></div>
+            <div className="skel-inset"><SkLine w="56%" /><SkLine w={44} h={26} /></div>
           </div>
         </div>
         <div className="skel-col">
@@ -413,62 +422,111 @@ function InsightsSkeleton() {
   );
 }
 
-function SplitSkeleton() {
+
+function SkFormBody({ fields = 3 }: { fields?: number }) {
   return (
-    <>
-      <SkHead eyebrow={150} title={100} />
-      <SkPills widths={[96, 80]} />
-      <div className="skel-grid">
-        <div className="skel-col">
-          <div className="card">
-            <SkLine w={140} h={16} style={{ marginBottom: 12 }} />
-            <SkLine w="46%" h={26} style={{ marginBottom: 14 }} />
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="skel-row-between" style={{ marginTop: 10 }}>
-                <div className="skel-row-between" style={{ gap: 10 }}>
-                  <span className="skel skel-circle" style={{ width: 30, height: 30 }} />
-                  <SkLine w={90} h={13} />
-                </div>
-                <SkLine w={70} h={13} />
-              </div>
-            ))}
-          </div>
-          <div className="card">
-            <SkLine w={120} h={16} style={{ marginBottom: 14 }} />
-            <span className="skel skel-search" style={{ marginBottom: 10 }} />
-            <span className="skel skel-search" style={{ marginBottom: 10 }} />
-            <span className="skel skel-pill" style={{ width: 130, height: 38 }} />
-          </div>
+    <div className="skel-form">
+      {Array.from({ length: fields }, (_, i) => (
+        <div key={i} className="skel-field">
+          <SkLine w={90 + ((i * 37) % 60)} h={11} />
+          <span className="skel skel-input" />
         </div>
-        <div className="skel-col">
-          <div className="card skel-list">
-            <SkLine w={110} h={14} style={{ marginBottom: 14 }} />
-            <SkTxnRows count={4} />
-          </div>
-        </div>
-      </div>
-    </>
+      ))}
+      <span className="skel skel-pill" style={{ width: 140, height: 40 }} />
+    </div>
   );
 }
 
-function PlanSkeleton() {
+function SkSettingsAccordion() {
+  return (
+    <div className="skel-acc-list">
+      {[150, 110, 170, 190, 140, 130].map((w, i) => (
+        <div key={i} className="card skel-acc">
+          <div className="skel-row-between">
+            <div>
+              <SkLine w={w} h={14} style={{ marginBottom: 8 }} />
+              <SkLine w={w + 80} h={11} />
+            </div>
+            <SkLine w={10} h={14} />
+          </div>
+          {i === 0 ? <div className="skel-acc-body"><SkFormBody fields={2} /></div> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PlanSkeleton({ page }: { page: PlanPage }) {
+  const isSettings = page === "settings" || page === "hub";
   return (
     <>
-      <p className="eyebrow">Budgets, income, and backups</p>
-      <h1>Manage</h1>
-      <div className="card skel-plan">
-        {[44, 52, 40, 58, 48, 62, 50].map((w, i) => (
-          <div key={i} className="skel-plan-row">
-            <div className="skel-row-between" style={{ gap: 12 }}>
-              <span className="skel skel-avatar" style={{ width: 32, height: 32, borderRadius: 10 }} />
-              <SkLine w={`${w * 3}px`} h={14} />
-            </div>
-            <div className="skel-row-between" style={{ gap: 10 }}>
-              <SkLine w={70} h={12} />
-              <SkLine w={8} h={12} />
-            </div>
+      <div className="skel-desktop-only">
+        <p className="eyebrow">Budgets, income, and backups</p>
+        <h1>Manage</h1>
+        <div className="skel-manage-layout">
+          <div className="skel-manage-nav">
+            {[90, 120, 130, 170].map((w, i) => (
+              <React.Fragment key={i}>
+                <div className={`skel-manage-nav-item ${i === 0 && isSettings ? "active" : ""}`}>
+                  <span className="skel skel-avatar" style={{ width: 28, height: 28, borderRadius: 8 }} />
+                  <div>
+                    <SkLine w={w} h={13} style={{ marginBottom: 6 }} />
+                    <SkLine w={w - 20} h={10} />
+                  </div>
+                </div>
+                {i === 0 && isSettings ? (
+                  <div className="skel-manage-subnav">
+                    {[130, 110, 80, 150, 120, 100].map((sw, j) => <SkLine key={j} w={sw} h={11} />)}
+                  </div>
+                ) : null}
+              </React.Fragment>
+            ))}
           </div>
-        ))}
+          <div className="card skel-manage-panel">
+            <SkLine w={isSettings ? 170 : 150} h={20} style={{ marginBottom: 8 }} />
+            <SkLine w={280} h={12} />
+            <div className="skel-manage-divider" />
+            <SkFormBody fields={isSettings ? 2 : 1} />
+          </div>
+        </div>
+      </div>
+
+      <div className="skel-mobile-only">
+        {page === "hub" ? (
+          <>
+            <p className="eyebrow">Budgets, income, and backups</p>
+            <h1>Manage</h1>
+            <div className="skel-tile-list">
+              {[90, 120, 130, 170].map((w, i) => (
+                <div key={i} className="card skel-tile">
+                  <div className="skel-row-between">
+                    <span className="skel skel-avatar" style={{ width: 32, height: 32, borderRadius: 10 }} />
+                    <SkLine w={8} h={12} />
+                  </div>
+                  <SkLine w={w} h={15} style={{ marginTop: 14, marginBottom: 8 }} />
+                  <SkLine w="78%" h={11} />
+                  <div className="skel-manage-divider" />
+                  <SkLine w={90} h={11} />
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <SkLine w={80} h={14} style={{ marginBottom: 14 }} />
+            {isSettings ? (
+              <>
+                <SkLine w={120} h={24} style={{ marginBottom: 14 }} />
+                <SkSettingsAccordion />
+              </>
+            ) : (
+              <div className="card skel-manage-panel">
+                <SkLine w={160} h={20} style={{ marginBottom: 16 }} />
+                <SkFormBody fields={2} />
+              </div>
+            )}
+          </>
+        )}
       </div>
     </>
   );
@@ -613,7 +671,21 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   const [wrapOpen, setWrapOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
   void tick;
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 64);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const liquidGlass = Boolean(session.state.settings.liquidGlassEnabled);
+  useEffect(() => {
+    if (liquidGlass) document.documentElement.dataset.glass = "true";
+    else delete document.documentElement.dataset.glass;
+  }, [liquidGlass]);
 
   const navigate = (nextTab: Tab, nextPlanPage: PlanPage = "hub") => {
     setTab(nextTab);
@@ -700,6 +772,25 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
         </nav>
       </div>
       <div className="shell">
+        {session.isDemo ? (
+          <div className="demo-banner" role="status">
+            <div>
+              <strong>Demo mode</strong>
+              <span>You're viewing sample data. Changes here aren't saved, and your real ledger is untouched.</span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                session.setDemoMode(false);
+                await session.persist();
+                refresh();
+                notify("Demo mode off · showing your ledger");
+              }}
+            >
+              Exit demo
+            </button>
+          </div>
+        ) : null}
         {tab === "home" ? (
           <HomeScreen
             session={session}
@@ -725,7 +816,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
         {tab === "insights" ? <InsightsScreen session={session} /> : null}
         {tab === "plan" ? <PlanScreen session={session} refresh={refresh} page={planPage} setPage={(next) => navigate("plan", next)} onLock={onLock} /> : null}
       </div>
-      <nav className="mobile-nav" aria-label="Mobile navigation">
+      <nav className={`mobile-nav ${scrolled ? "show-tablet" : ""}`} aria-label="Mobile navigation">
         {navItems.map(([id, , shortLabel, icon]) => (
           <button key={id} className={tab === id ? "active" : ""} onClick={() => navigate(id, "hub")}>
             {icon}
@@ -782,6 +873,16 @@ function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: numb
   );
 }
 
+function savingsViewTransactions(rows: Transaction[]): Transaction[] {
+  return rows
+    .filter((txn) => txn.paymentMethod !== "Credit Card" && (txn.cardLast4 == null || txn.flags.isLiabilitySettlement))
+    .map((txn) =>
+      txn.flags.isLiabilitySettlement
+        ? { ...txn, flags: { ...txn.flags, countsAsConsumptionExpense: true } }
+        : txn,
+    );
+}
+
 function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onOpenPlan, onWrap }: { session: LedgerSession; username: string | null; refresh: () => void; onReload: () => Promise<void>; onNotify: (msg: string) => void; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: () => void }) {
   const today = nowIso();
   const [weekShift, setWeekShift] = useState(0);
@@ -797,11 +898,12 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   const parts = indiaParts(focusIso);
   const month = yearMonthContaining(focusIso);
   const viewingToday = startOfIndiaDay(focusIso) === startOfIndiaDay(today);
-  const transactions = session.visibleTransactions().filter((txn) => txn.reviewStatus === "confirmed");
-  const figures = summarizeMonth(session.visibleTransactions(), month);
+  const savingsTransactions = savingsViewTransactions(session.visibleTransactions());
+  const transactions = savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed");
+  const figures = summarizeMonth(savingsTransactions, month);
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
-  const pace = monthPace(session.visibleTransactions(), month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
-  const daySpend = spentOnDay(session.visibleTransactions(), focusIso);
+  const pace = monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
+  const daySpend = spentOnDay(savingsTransactions, focusIso);
   const sbBalance = session.savingsBalanceAvailable();
   const incomeLeftPaise = figures.incomePaise - figures.consumptionExpensePaise;
   const incomeDailyAllowancePaise = figures.incomePaise > 0
@@ -821,48 +923,95 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
   const focusRows = visible.filter((txn) => startOfIndiaDay(txn.transactionDate) === startOfIndiaDay(focusIso));
   const earlier = visible.filter((txn) => !focusRows.includes(txn) && days.some((day) => startOfIndiaDay(day) === startOfIndiaDay(txn.transactionDate)));
-  const food = categoryTotals(session.visibleTransactions(), month).find((item) => item.categoryID === CategoryID.food);
+  const weekSpentPaise = days.reduce((sum, iso) => sum + spentOnDay(savingsTransactions, iso), 0);
+  const istHour = new Date(Date.now() + 5.5 * 60 * 60 * 1000).getUTCHours();
+  const greeting = istHour < 5 ? "Good night" : istHour < 12 ? "Good morning" : istHour < 17 ? "Good afternoon" : "Good evening";
+  const rawName = session.state.settings.displayName?.trim() || username?.trim() || "";
+  const displayName = rawName ? rawName.charAt(0).toUpperCase() + rawName.slice(1) : "there";
+  const balanceRupees = sbBalance ? displayPaise(sbBalance.availablePaise) : null;
+  const [balanceMain, balanceFraction] = balanceRupees ? balanceRupees.split(".") : [null, null];
+  const budgetLimit = budget?.overallLimitPaise ?? null;
+  const budgetPct = budgetLimit ? Math.trunc((figures.consumptionExpensePaise * 100) / budgetLimit) : 0;
+  const monthShort = MONTHS[month.month - 1].slice(0, 3);
   return (
     <>
-      <div className="topbar">
-        <div className="grow kicker date-row">
-          <span>{weekday}, {parts.day} {MONTHS[parts.month - 1]} {parts.year}</span>
-          <button
-            type="button"
-            className={`date-refresh ${reloading ? "spin" : ""}`}
-            aria-label="Refresh payments for this date"
-            title="Refresh latest payments"
-            disabled={reloading}
-            onClick={async () => {
-              setReloading(true);
-              try {
-                await onReload();
-                onNotify(`Refreshed ${parts.day} ${MONTHS[parts.month - 1]}`);
-              } finally {
-                setReloading(false);
-              }
-            }}
-          >
-            <RepeatIcon size={13} />
+      <div className="greet-row">
+        <div className="greet">
+          <small>{greeting}</small>
+          <strong>{displayName}</strong>
+        </div>
+        <div className="greet-actions">
+          <button className="iconbtn desktop-wrap-btn" onClick={onWrap} aria-label="Weekly wrap" title="Weekly wrap">
+            <SparklesIcon size={16} />
           </button>
         </div>
-        <button className="iconbtn desktop-wrap-btn" onClick={onWrap} aria-label="Weekly wrap" title="Weekly wrap">
-          <SparklesIcon size={16} />
-        </button>
-        <button className="user-pill" onClick={() => onOpenPlan("settings")} title="Account & Settings">
-          <span className="user-initial">{(username?.trim()[0] ?? "U").toUpperCase()}</span>
-          <span className="user-name">{username ?? "Account"}</span>
+      </div>
+      <div className="kicker date-row">
+        <span>{weekday}, {parts.day} {MONTHS[parts.month - 1]} {parts.year}</span>
+        <button
+          type="button"
+          className={`date-refresh ${reloading ? "spin" : ""}`}
+          aria-label="Refresh payments for this date"
+          title="Refresh latest payments"
+          disabled={reloading}
+          onClick={async () => {
+            setReloading(true);
+            try {
+              await onReload();
+              onNotify(`Refreshed ${parts.day} ${MONTHS[parts.month - 1]}`);
+            } finally {
+              setReloading(false);
+            }
+          }}
+        >
+          <RepeatIcon size={13} />
         </button>
       </div>
-      <p className="eyebrow">Your money, one ledger</p>
       <div className="screen-grid home-grid">
       <section className="col-main">
+      <div className="balance-card">
+        <small className="balance-label">
+          Savings balance
+          {session.state.savingsAccount ? ` · ${session.state.savingsAccount.bankName}${session.state.savingsAccount.last4 ? ` ••${session.state.savingsAccount.last4}` : ""}` : ""}
+        </small>
+        {balanceMain ? (
+          <div className="balance-big">{balanceMain}<em>.{balanceFraction}</em></div>
+        ) : (
+          <button type="button" className="balance-setup" onClick={() => onOpenPlan("settings")}>Set your starting balance ›</button>
+        )}
+        <div className="balance-chips">
+          <div className="balance-chip up">
+            <small>Income · {monthShort}</small>
+            <strong>+{compact(figures.incomePaise)}</strong>
+          </div>
+          <div className="balance-chip">
+            <small>Spent · {monthShort}</small>
+            <strong>{displayPaise(figures.consumptionExpensePaise).replace(/\.\d+$/, "")}</strong>
+          </div>
+        </div>
+        <div className={`balance-bar ${budgetLimit && budgetPct > 100 ? "over" : ""}`}>
+          <i style={{ width: `${Math.min(100, budgetPct)}%` }} />
+        </div>
+        <div className="balance-cap">
+          {budgetLimit ? (
+            <>
+              <span>Budget {displayPaise(budgetLimit).replace(/\.00$/, "")}</span>
+              <span>{budgetPct}% used · {pace.remainingDays} {pace.remainingDays === 1 ? "day" : "days"} left</span>
+            </>
+          ) : (
+            <>
+              <span>No monthly budget</span>
+              <button type="button" className="balance-link" onClick={() => onOpenPlan("budget")}>Set budget ›</button>
+            </>
+          )}
+        </div>
+      </div>
       <div className="weekwrap">
         <button className="iconbtn" type="button" aria-label="Older week" disabled={weekShift <= -800} onClick={() => setWeekShift((value) => Math.max(-800, value - 1))}><ChevronLeftIcon size={18} /></button>
         <div className="week">
           {days.map((iso, index) => {
             const day = indiaParts(iso);
-            const spent = spentOnDay(session.visibleTransactions(), iso) > 0;
+            const spent = spentOnDay(savingsTransactions, iso) > 0;
             const isToday = startOfIndiaDay(iso) === startOfIndiaDay(today);
             const isFocus = startOfIndiaDay(iso) === startOfIndiaDay(focusIso);
             return (
@@ -876,22 +1025,6 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
         <button className="iconbtn" type="button" aria-label="Newer week" disabled={weekShift >= 0} onClick={() => setWeekShift((value) => Math.min(0, value + 1))}><ChevronRightIcon size={18} /></button>
       </div>
       <div className="hero">You spent<br /><em>{displayPaise(daySpend)}</em> {viewingToday ? "today." : `on ${parts.day} ${MONTHS[parts.month - 1]}.`}</div>
-      {sbBalance ? <p>SB balance available · <strong>{displayPaise(sbBalance.availablePaise)}</strong></p> : null}
-      <p>{MONTHS[month.month - 1]} · {displayPaise(figures.consumptionExpensePaise)}{budget?.overallLimitPaise ? ` of ${displayPaise(budget.overallLimitPaise)}` : ""}</p>
-      <div className={`bar ${budget?.overallLimitPaise && figures.consumptionExpensePaise > budget.overallLimitPaise ? "over" : ""}`}>
-        <span style={{ width: `${Math.min(100, budget?.overallLimitPaise ? Math.trunc((figures.consumptionExpensePaise * 100) / budget.overallLimitPaise) : 0)}%` }} />
-      </div>
-      {budget?.overallLimitPaise && pace.dailyAllowancePaise != null && budgetCrossedByPaise == null ? (
-        <p className="green">{displayPaise(pace.dailyAllowancePaise)} a day keeps you under {displayPaise(budget.overallLimitPaise)} till {pace.daysInMonth} {MONTHS[month.month - 1].slice(0, 3)}.</p>
-      ) : figures.incomePaise > 0 && incomeLeftPaise > 0 ? (
-        <p className="green">{displayPaise(incomeDailyAllowancePaise ?? 0)} a day keeps you within this month's income till {pace.daysInMonth} {MONTHS[month.month - 1].slice(0, 3)}.{budgetCrossedByPaise != null ? ` Budget ${displayPaise(budget?.overallLimitPaise ?? 0)} already crossed by ${displayPaise(budgetCrossedByPaise)}.` : ""}</p>
-      ) : figures.incomePaise > 0 && incomeLeftPaise < 0 ? (
-        <p className="warn">You've spent {displayPaise(-incomeLeftPaise)} more than this month's income of {displayPaise(figures.incomePaise)}.</p>
-      ) : budgetCrossedByPaise != null ? (
-        <p className="warn">You've crossed your {displayPaise(budget?.overallLimitPaise ?? 0)} budget by {displayPaise(budgetCrossedByPaise)} this month.</p>
-      ) : (
-        <button className="ghost" onClick={() => onOpenPlan("budget")}>Set a monthly budget</button>
-      )}
       {figures.incomePaise > 0 ? (
         <p className="green">
           {displayPaise(figures.incomePaise)} came in · {displayPaise(figures.consumptionExpensePaise)} spent ·{" "}
@@ -900,15 +1033,9 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
       ) : null}
       <div className="card sage">
         <h2>This week</h2>
-        {food ? (
-          <div className="inset split">
-            <span>Food {displayPaise(food.paise)} this month</span>
-            <button className="ghost" onClick={onWrap}>See</button>
-          </div>
-        ) : null}
         {visible.length > 0 ? (
           <div className="inset split">
-            <span>This week spent {displayPaise(weeklyWrap(session.visibleTransactions(), focusIso).spentPaise)}</span>
+            <span>This week spent {displayPaise(weekSpentPaise)}</span>
             <button className="ghost" onClick={onWrap}>See</button>
           </div>
         ) : <p>Add a payment to see this week.</p>}
@@ -1052,9 +1179,7 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
   const [offset, setOffset] = useState(0);
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
   // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
-  const savingsTransactions = session.visibleTransactions().filter(
-    (txn) => txn.paymentMethod !== "Credit Card" && txn.cardLast4 == null,
-  );
+  const savingsTransactions = savingsViewTransactions(session.visibleTransactions());
   const figures = summarizeMonth(savingsTransactions, month);
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
   const pace = monthPace(savingsTransactions, month, nowIso(), budget?.overallLimitPaise ?? null);
@@ -1087,9 +1212,9 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
       <h2>At this pace, {MONTHS[month.month - 1]} ends near {displayPaise(pace.projectedPaise)}.</h2>
       {budget?.overallLimitPaise ? <p>Budget {displayPaise(budget.overallLimitPaise)}</p> : <p>Set a budget in Manage to compare pace.</p>}
       <svg className="chart" viewBox="0 0 320 160">
-        {budgetY != null ? <line x1="0" y1={budgetY} x2="320" y2={budgetY} stroke="#cbc7bc" strokeDasharray="4 4" /> : null}
-        <polyline fill="none" stroke="#1b543f" strokeWidth="3" points={points} />
-        <line x1={(Math.max(0, pace.todayDay - 1) / Math.max(1, pace.daysInMonth - 1)) * 320} y1={140 - ((pace.cumulative[pace.todayDay - 1] ?? 0) / max) * 120} x2="320" y2={projectedY} stroke="#3e3bb8" strokeDasharray="5 5" />
+        {budgetY != null ? <line x1="0" y1={budgetY} x2="320" y2={budgetY} stroke="var(--border-strong)" strokeDasharray="4 4" /> : null}
+        <polyline fill="none" stroke="var(--brand)" strokeWidth="3" points={points} />
+        <line x1={(Math.max(0, pace.todayDay - 1) / Math.max(1, pace.daysInMonth - 1)) * 320} y1={140 - ((pace.cumulative[pace.todayDay - 1] ?? 0) / max) * 120} x2="320" y2={projectedY} stroke="var(--coral)" strokeDasharray="5 5" />
       </svg>
       <div className="split caption"><span>1 {MONTHS[month.month - 1].slice(0, 3)}</span><span>{offset === 0 ? "Today" : `${pace.todayDay} ${MONTHS[month.month - 1].slice(0, 3)}`}</span><span>{pace.daysInMonth} {MONTHS[month.month - 1].slice(0, 3)}</span></div>
       {pace.underBudgetPaise != null ? (
@@ -1119,129 +1244,6 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
   );
 }
 
-function SplitScreen({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [groupId, setGroupId] = useState(session.state.splitGroups[0]?.id ?? "");
-  const [name, setName] = useState("");
-  const [members, setMembers] = useState("You, Aarav, Diya");
-  const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState("");
-  const [paidBy, setPaidBy] = useState("");
-  const group = session.state.splitGroups.find((item) => item.id === groupId) ?? session.state.splitGroups[0];
-  const balances = group ? splitBalances(group, session.state.splitExpenses) : [];
-  const you = group?.members[0];
-  const youNet = balances.find((row) => row.memberID === you?.id)?.netPaise ?? 0;
-  const expenses = group ? session.state.splitExpenses.filter((item) => item.groupID === group.id) : [];
-  return (
-    <>
-      <p className="eyebrow">Keep the group square</p>
-      <h1>Split</h1>
-      {session.state.splitGroups.length > 1 ? (
-        <div className="wrap">{session.state.splitGroups.map((item) => <button key={item.id} className={`pill ${group?.id === item.id ? "active" : ""}`} onClick={() => setGroupId(item.id)}>{item.name}</button>)}</div>
-      ) : null}
-      {!group ? (
-        <div className="card">
-          <h2>Create a group</h2>
-          <Field label="Group name">
-            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa trip" />
-          </Field>
-          <Field label="Members (comma-separated)">
-            <input value={members} onChange={(event) => setMembers(event.target.value)} placeholder="You, friend, friend" />
-          </Field>
-          <button className="primary" onClick={async () => {
-            const names = members.split(",").map((item) => item.trim()).filter(Boolean);
-            if (!name.trim() || names.length < 2) return;
-            const created = { id: newGoalId(), name: name.trim(), members: names.map((member) => ({ id: newGoalId(), name: member })) };
-            session.state.splitGroups.push(created);
-            setGroupId(created.id);
-            await session.persist();
-            refresh();
-          }}>Create group</button>
-        </div>
-      ) : (
-        <>
-          <h1>{group.name}</h1>
-          <div className="avatars">{group.members.map((member, index) => <span key={member.id} style={{ background: ["#3e3bb8", "#1b543f", "#733724", "#1a4f66"][index % 4] }}>{member.name.slice(0, 1)}</span>)}</div>
-          <h2 style={{ marginTop: 16 }}>{youNet >= 0 ? `The group owes you ${displayPaise(youNet)}.` : `You owe ${displayPaise(Math.abs(youNet))}.`}</h2>
-          <div className="wrap">
-            <button className="pill active" onClick={async () => {
-              session.state.splitExpenses = session.state.splitExpenses.map((item) => item.groupID === group.id ? { ...item, settled: true } : item);
-              await session.persist();
-              refresh();
-            }}>Settle up</button>
-            <button className="pill" onClick={() => window.alert("Reminders stay on this computer. Nothing is sent to friends.")}>Remind</button>
-          </div>
-          <h2>Balances</h2>
-          <div className="card">
-            {balances.filter((row) => row.memberID !== you?.id).map((row) => (
-              <div key={row.memberID} className="listrow">
-                <div>
-                  <strong>{row.name}</strong>
-                  <p className={row.netPaise < 0 ? "green" : "warn"}>{row.netPaise < 0 ? `owes you ${displayPaise(Math.abs(row.netPaise))}` : `you owe ${displayPaise(row.netPaise)}`}</p>
-                </div>
-                <span>›</span>
-              </div>
-            ))}
-            <p>Tap Settle up when the group is square. This does not move money.</p>
-          </div>
-          <div className="split"><h2>Expenses</h2><span>{displayPaise(expenses.reduce((sum, item) => sum + item.amountPaise, 0))}</span></div>
-          {expenses.map((expense) => (
-            <div key={expense.id} className="txn">
-              <div className="grow"><strong>{expense.title}</strong><p>{group.members.find((member) => member.id === expense.paidByMemberID)?.name} paid</p></div>
-              <strong>{displayPaise(expense.amountPaise)}</strong>
-            </div>
-          ))}
-          <div className="card">
-            <Field label="Expense title">
-              <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Shared expense" />
-            </Field>
-            <Field label="Amount (₹)">
-              <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
-            </Field>
-            <select value={paidBy || group.members[0].id} onChange={(event) => setPaidBy(event.target.value)}>
-              {group.members.map((member) => <option key={member.id} value={member.id}>{member.name} paid</option>)}
-            </select>
-            <button className="primary" onClick={async () => {
-              const paise = parsePaise(amount);
-              if (paise == null) return;
-              session.state.splitExpenses.push({
-                id: newGoalId(),
-                groupID: group.id,
-                title: title.trim() || "Shared",
-                amountPaise: paise,
-                paidByMemberID: paidBy || group.members[0].id,
-                shares: equalShares(paise, group.members.map((member) => member.id)),
-                date: nowIso(),
-                settled: false,
-              });
-              setTitle("");
-              setAmount("");
-              await session.persist();
-              refresh();
-            }}>Add split</button>
-          </div>
-          <div className="card">
-            <Field label="New group name">
-              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Another group" />
-            </Field>
-            <Field label="Members (comma-separated)">
-              <input value={members} onChange={(event) => setMembers(event.target.value)} placeholder="Members" />
-            </Field>
-            <button className="primary" onClick={async () => {
-              const names = members.split(",").map((item) => item.trim()).filter(Boolean);
-              if (!name.trim() || names.length < 2) return;
-              const created = { id: newGoalId(), name: name.trim(), members: names.map((member) => ({ id: newGoalId(), name: member })) };
-              session.state.splitGroups.push(created);
-              setGroupId(created.id);
-              setName("");
-              await session.persist();
-              refresh();
-            }}>Create another group</button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
 
 interface ConfirmConfig {
   title: string;
@@ -1342,24 +1344,105 @@ function ConfirmDialog({ config, onClose }: { config: ConfirmConfig | null; onCl
   );
 }
 
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = () => setMatches(media.matches);
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
+const DESKTOP_QUERY = "(min-width: 900px)";
+
 function PlanScreen({ session, refresh, page, setPage, onLock }: { session: LedgerSession; refresh: () => void; page: PlanPage; setPage: (page: PlanPage) => void; onLock: () => Promise<void> }) {
   const month = yearMonthContaining(nowIso());
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>("general");
+  const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
+  const budgetLimit = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month)?.overallLimitPaise ?? null;
+  const renderPage = (current: PlanPage, embedded: boolean) => (
+    <>
+      {current === "budget" ? <BudgetForm session={session} refresh={refresh} /> : null}
+      {current === "income" ? <IncomeForm session={session} refresh={refresh} /> : null}
+      {current === "import" ? <ImportForm session={session} refresh={refresh} /> : null}
+      {current === "settings" ? (
+        <SettingsForm
+          session={session}
+          refresh={refresh}
+          onLock={onLock}
+          onImport={() => setPage("import")}
+          embedded={embedded}
+          section={embedded ? settingsSection ?? "general" : undefined}
+          onSection={embedded ? setSettingsSection : undefined}
+        />
+      ) : null}
+    </>
+  );
+
+  if (isDesktop) {
+    const current: PlanPage = page === "hub" ? "settings" : page;
+    const navItems: Array<{ id: PlanPage; title: string; foot: string; icon: React.ReactNode }> = [
+      { id: "settings", title: "Settings", foot: "Balance, backup & security", icon: <SlidersIcon size={16} /> },
+      { id: "budget", title: "Monthly budget", foot: budgetLimit != null ? `${displayPaise(budgetLimit)} limit` : "Not set", icon: <WalletIcon size={16} /> },
+      { id: "income", title: "Income sources", foot: income ? `${displayPaise(income)} / month` : "None yet", icon: <ArrowDownLeftIcon size={16} /> },
+      { id: "import", title: "Import bank statement", foot: "CSV · Excel · PDF", icon: <UploadIcon size={16} /> },
+    ];
+    return (
+      <div className="manage-hub">
+        <div>
+          <p className="eyebrow">Budgets, income, and backups</p>
+          <h1>Manage</h1>
+        </div>
+        <div className="settings-layout manage-layout">
+          <nav className="settings-nav manage-nav" aria-label="Manage sections">
+            {navItems.map((item) => (
+              <React.Fragment key={item.id}>
+                <button
+                  type="button"
+                  className={`settings-nav-item manage-nav-item ${current === item.id ? "active" : ""}`}
+                  onClick={() => setPage(item.id)}
+                >
+                  <span className="manage-nav-ico">{item.icon}</span>
+                  <span className="manage-nav-text">
+                    <strong>{item.title}</strong>
+                    <span>{item.foot}</span>
+                  </span>
+                </button>
+                {item.id === "settings" && current === "settings" ? (
+                  <div className="manage-subnav">
+                    {SETTINGS_SECTIONS.map((section) => (
+                      <button
+                        key={section.id}
+                        type="button"
+                        className={`manage-subnav-item ${(settingsSection ?? "general") === section.id ? "active" : ""}`}
+                        onClick={() => setSettingsSection(section.id)}
+                      >
+                        {section.title}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </React.Fragment>
+            ))}
+          </nav>
+          <div className="manage-panel">{renderPage(current, true)}</div>
+        </div>
+      </div>
+    );
+  }
+
   if (page !== "hub") {
     return (
       <>
         <button className="ghost back-link" onClick={() => setPage("hub")}>‹ Manage</button>
-        {page === "budget" ? <BudgetForm session={session} refresh={refresh} /> : null}
-        {page === "income" ? <IncomeForm session={session} refresh={refresh} /> : null}
-        {page === "goals" ? <GoalsForm session={session} refresh={refresh} /> : null}
-        {page === "import" ? <ImportForm session={session} refresh={refresh} /> : null}
-        {page === "settings" ? <SettingsForm session={session} refresh={refresh} onLock={onLock} onImport={() => setPage("import")} /> : null}
+        {renderPage(page, false)}
       </>
     );
   }
-  const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
-  const budgetLimit = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month)?.overallLimitPaise ?? null;
-  const topGoal = session.state.goals[0] ?? null;
-  const goalPct = topGoal && topGoal.targetPaise > 0 ? Math.min(100, Math.round((topGoal.currentSavedPaise / topGoal.targetPaise) * 100)) : 0;
 
   return (
     <div className="manage-hub">
@@ -1368,29 +1451,21 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
         <h1>Manage</h1>
       </div>
 
-      <button className="card manage-goal-card" onClick={() => setPage("goals")}>
-        <div className="manage-goal-top">
-          <div>
-            <p className="eyebrow" style={{ marginBottom: 4 }}>Saving for</p>
-            <strong>{topGoal?.name ?? "Start saving for something"}</strong>
-            <p>
-              {topGoal
-                ? `${displayPaise(topGoal.currentSavedPaise)} of ${displayPaise(topGoal.targetPaise)} (${goalPct}%)`
-                : "A trip, a phone, or a cushion for a bad month."}
-            </p>
-          </div>
-          <span className="manage-goal-cta">
-            {topGoal ? "View goals" : "Add goal"} <ChevronRightIcon size={15} />
-          </span>
-        </div>
-        {topGoal && topGoal.targetPaise > 0 ? (
-          <div className="manage-goal-bar">
-            <span style={{ width: `${goalPct}%` }} />
-          </div>
-        ) : null}
-      </button>
-
       <div className="manage-tiles">
+        <button className="card manage-tile" onClick={() => setPage("settings")}>
+          <div className="manage-tile-head">
+            <span className="manage-tile-ico"><SlidersIcon size={18} /></span>
+            <ChevronRightIcon size={16} />
+          </div>
+          <div className="manage-tile-body">
+            <strong>Settings</strong>
+            <p>Display name, demo mode, starting balance, backups &amp; security.</p>
+          </div>
+          <div className="manage-tile-foot">
+            <span className="muted">Configure</span>
+          </div>
+        </button>
+
         <button className="card manage-tile" onClick={() => setPage("budget")}>
           <div className="manage-tile-head">
             <span className="manage-tile-ico"><WalletIcon size={18} /></span>
@@ -1422,7 +1497,6 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
             </span>
           </div>
         </button>
-
         <button className="card manage-tile" onClick={() => setPage("import")}>
           <div className="manage-tile-head">
             <span className="manage-tile-ico"><UploadIcon size={18} /></span>
@@ -1434,20 +1508,6 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
           </div>
           <div className="manage-tile-foot">
             <span className="muted">CSV · Excel · PDF</span>
-          </div>
-        </button>
-
-        <button className="card manage-tile" onClick={() => setPage("settings")}>
-          <div className="manage-tile-head">
-            <span className="manage-tile-ico"><SlidersIcon size={18} /></span>
-            <ChevronRightIcon size={16} />
-          </div>
-          <div className="manage-tile-body">
-            <strong>Settings</strong>
-            <p>Starting balance, custom categories, encrypted backups &amp; security.</p>
-          </div>
-          <div className="manage-tile-foot">
-            <span className="muted">Configure</span>
           </div>
         </button>
       </div>
@@ -1744,8 +1804,9 @@ function BudgetForm({ session, refresh }: { session: LedgerSession; refresh: () 
   const month = yearMonthContaining(nowIso());
   const stored = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
   const [overall, setOverall] = useState(stored?.overallLimitPaise != null ? String(Math.trunc(stored.overallLimitPaise / 100)) : "");
-  const progress = stored ? budgetProgress(session.visibleTransactions(), stored) : [];
-  const figures = summarizeMonth(session.visibleTransactions(), month);
+  const savingsTransactions = savingsViewTransactions(session.visibleTransactions());
+  const progress = stored ? budgetProgress(savingsTransactions, stored) : [];
+  const figures = summarizeMonth(savingsTransactions, month);
   return (
     <div className="card">
       <h2>Monthly budget</h2>
@@ -1820,7 +1881,17 @@ function CardDraftFields({ idPrefix, draft, setDraft, showStatement = false }: {
             </div>
             <div className="settings-field">
               <label htmlFor={`${idPrefix}-stmt-date`}>Statement date</label>
-              <input id={`${idPrefix}-stmt-date`} type="date" value={draft.statementDate} onChange={(event) => setDraft({ ...draft, statementDate: event.target.value })} />
+              <input
+                id={`${idPrefix}-stmt-date`}
+                type="date"
+                value={draft.statementDate}
+                onChange={(event) => {
+                  const nextDate = event.target.value;
+                  const match = nextDate.match(/^\d{4}-\d{2}-(\d{2})$/);
+                  const syncedDay = match ? String(Math.min(28, Math.max(1, Number(match[1])))) : draft.billingDay;
+                  setDraft({ ...draft, statementDate: nextDate, billingDay: syncedDay });
+                }}
+              />
             </div>
           </div>
           <div className="settings-field">
@@ -1846,6 +1917,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
   // undefined = closed, null = auto-detect the card, string = that card's id.
   const [importingFor, setImportingFor] = useState<string | null | undefined>(undefined);
   const [confirmState, setConfirmState] = useState<ConfirmConfig | null>(null);
+  const [statementView, setStatementView] = useState<string>("all");
 
   const cards = session.state.creditCards;
   const now = nowIso();
@@ -1856,7 +1928,10 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
 
   const cycles = cards.map((card) => {
-    const cycle = cardCycle(card.billingDay, now);
+    const effectiveBillingDay = card.statementDate
+      ? Math.min(28, Math.max(1, indiaParts(card.statementDate).day))
+      : card.billingDay;
+    const cycle = cardCycle(effectiveBillingDay, now);
     return { card, cycle, status: session.cardStatus(card) };
   });
   const totalLimit = cards.reduce((sum, card) => sum + card.limitPaise, 0);
@@ -1882,6 +1957,19 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
     setError("");
     setAdding(false);
     refresh();
+  };
+
+  const requestAddCard = () => {
+    const problem = validateCardDraft(draft, cards, null);
+    if (problem) { setError(problem); return; }
+    setError("");
+    setConfirmState({
+      title: "Add card?",
+      message: `Add ${draft.name.trim() || "Card"} ending ${draft.last4.trim()}? Enter your 6-digit MFA code to confirm.`,
+      confirmLabel: "Add card",
+      requireMfa: true,
+      onConfirm: async () => { await addCard(); },
+    });
   };
 
   const saveEdit = async (card: CreditCardAccount) => {
@@ -1925,6 +2013,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
       message: "Its payments stay in your ledger, but the card tile and statement summary will be removed.",
       confirmLabel: "Remove card",
       danger: true,
+      requireMfa: true,
       onConfirm: async () => {
         session.state.creditCards = session.state.creditCards.filter((item) => item.id !== card.id);
         await session.persist();
@@ -1988,7 +2077,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
           <div className="cc-form">
             <CardDraftFields idPrefix="cc-new" draft={draft} setDraft={setDraft} />
             {error ? <p className="warn" style={{ margin: 0 }}>{error}</p> : null}
-            <button className="primary" onClick={() => void addCard()}>Save card</button>
+            <button className="primary" onClick={requestAddCard}>Save card</button>
           </div>
         ) : null}
 
@@ -2001,7 +2090,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
             const availablePaise = status.availablePaise;
             const billLabel = card.dueDate
               ? `${status.outstandingPaise ? compact(status.outstandingPaise) : "Paid"} · due ${formatIndiaDate(card.dueDate)}`
-              : `Bill on ${cycle.dueLabel}`;
+              : `Next bill date ${cycle.dueLabel}`;
             const open = openId === card.id;
             return (
               <div key={card.id} className={`cc-item ${open ? "open" : ""}`}>
@@ -2012,6 +2101,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
                   onClick={() => {
                     setOpenId(open ? null : card.id);
                     setEditingId(null);
+                    setStatementView("all");
                     if (!open) window.setTimeout(() => document.querySelector(".cc-detail-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
                   }}
                 >
@@ -2045,14 +2135,51 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
       </div>
 
       {selected ? (() => {
-        const { card, status } = selected;
+        const { card, cycle, status } = selected;
         const cardTxns = visible
           .filter((txn) => txn.cardLast4 === card.last4)
           .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+        const statementHistory = (() => {
+          const list = [...(card.statements ?? [])];
+          if (card.statementDate && card.statementDuePaise != null && !list.some((item) => item.statementDate === card.statementDate)) {
+            list.push({
+              statementDate: card.statementDate,
+              dueDate: card.dueDate ?? null,
+              totalDuePaise: card.statementDuePaise,
+              estimated: Boolean(card.statementDueEstimated),
+            });
+          }
+          return list.sort((a, b) => Date.parse(b.statementDate) - Date.parse(a.statementDate));
+        })();
+        const selectedStatement =
+          statementView !== "all" && statementView !== "since"
+            ? statementHistory.find((item) => item.statementDate === statementView) ?? null
+            : null;
+        const shownTxns = (() => {
+          if (statementView === "all") return cardTxns;
+          if (statementView === "since" && card.statementDate) {
+            const sinceMs = Date.parse(card.statementDate) + 12 * 3_600_000;
+            return cardTxns.filter((txn) => Date.parse(txn.transactionDate) > sinceMs);
+          }
+          if (selectedStatement) {
+            const endMs = Date.parse(selectedStatement.statementDate) + 12 * 3_600_000;
+            const endParts = indiaParts(selectedStatement.statementDate);
+            const prevMonth = endParts.month === 1 ? 12 : endParts.month - 1;
+            const prevYear = endParts.month === 1 ? endParts.year - 1 : endParts.year;
+            const startMs = Date.UTC(prevYear, prevMonth - 1, endParts.day) - INDIA_OFFSET_MS + 24 * 3_600_000;
+            return cardTxns.filter((txn) => {
+              const ms = Date.parse(txn.transactionDate);
+              return ms >= startMs && ms <= endMs;
+            });
+          }
+          return cardTxns;
+        })();
         const isCreditTxn = (txn: Transaction) =>
           txn.direction === "credit" || txn.transactionType === "Refund" || txn.transactionType === "Income" || txn.flags.isLiabilitySettlement;
-        const totalDebit = cardTxns.filter((txn) => !isCreditTxn(txn)).reduce((sum, txn) => sum + txn.amountPaise, 0);
-        const totalCredit = cardTxns.filter(isCreditTxn).reduce((sum, txn) => sum + txn.amountPaise, 0);
+        const totalDebit = shownTxns.filter((txn) => !isCreditTxn(txn)).reduce((sum, txn) => sum + txn.amountPaise, 0);
+        const totalCredit = shownTxns.filter(isCreditTxn).reduce((sum, txn) => sum + txn.amountPaise, 0);
+        const displayStmtDate = selectedStatement?.statementDate ?? card.statementDate ?? null;
+        const displayDueDate = selectedStatement ? selectedStatement.dueDate : (card.dueDate ?? null);
         return (
           <div className="card cc-detail-card">
             <div className="split">
@@ -2078,7 +2205,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
                               name: card.name,
                               last4: card.last4,
                               limit: String(card.limitPaise / 100),
-                              billingDay: String(card.billingDay),
+                              billingDay: card.statementDate ? String(Math.min(28, Math.max(1, indiaParts(card.statementDate).day))) : String(card.billingDay),
                               statementDate: dateInputValue(card.statementDate),
                               statementDue: card.statementDuePaise != null ? String(card.statementDuePaise / 100) : "",
                               dueDate: dateInputValue(card.dueDate),
@@ -2110,6 +2237,33 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
                         {cardTxns.length === 0 ? (
                           <p className="caption">No transactions on this card yet. Import a statement or choose this card under "Paid with" when adding a payment.</p>
                         ) : (
+                          <>
+                            <div className="cc-table-bar">
+                              <div className="cc-table-meta">
+                                <span>Statement date: <strong>{displayStmtDate ? formatIndiaDate(displayStmtDate) : "Not set"}</strong></span>
+                                <span>Due date: <strong>{displayDueDate ? formatIndiaDate(displayDueDate) : "Not set"}</strong></span>
+                                <span>Next bill date: <strong>{cycle.dueLabel}</strong></span>
+                              </div>
+                              <select
+                                className="cc-table-select"
+                                aria-label="Statement period"
+                                value={statementView}
+                                onChange={(event) => setStatementView(event.target.value)}
+                              >
+                                <option value="all">All transactions ({cardTxns.length})</option>
+                                {card.statementDate ? (
+                                  <option value="since">Since {formatIndiaDate(card.statementDate)}</option>
+                                ) : null}
+                                {statementHistory.map((stmt, idx) => (
+                                  <option key={stmt.statementDate} value={stmt.statementDate}>
+                                    Statement {formatIndiaDate(stmt.statementDate)}{idx === 0 ? " (Current)" : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            {shownTxns.length === 0 ? (
+                              <p className="caption">No transactions in this statement period.</p>
+                            ) : (
                           <div className="cc-table-wrap">
                             <table className="cc-table">
                               <thead>
@@ -2122,7 +2276,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
                                 </tr>
                               </thead>
                               <tbody>
-                                {cardTxns.map((txn) => {
+                                {shownTxns.map((txn) => {
                                   const isCredit = isCreditTxn(txn);
                                   return (
                                     <tr key={txn.id} onClick={() => setEditTxnId(txn.id)} className={txn.reviewStatus === "pendingReview" ? "review" : ""}>
@@ -2144,6 +2298,8 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
                               </tfoot>
                             </table>
                           </div>
+                            )}
+                          </>
                         )}
                       </>
                     )}
@@ -2211,39 +2367,6 @@ function IncomeForm({ session, refresh }: { session: LedgerSession; refresh: () 
   );
 }
 
-function LentForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [person, setPerson] = useState("");
-  const [amount, setAmount] = useState("");
-  const [direction, setDirection] = useState<"lent" | "borrowed">("lent");
-  return (
-    <div className="card">
-      <h2>Lent and borrowed</h2>
-      <div className="wrap">
-        <button className={`pill ${direction === "lent" ? "active" : ""}`} onClick={() => setDirection("lent")}>Lent</button>
-        <button className={`pill ${direction === "borrowed" ? "active" : ""}`} onClick={() => setDirection("borrowed")}>Borrowed</button>
-      </div>
-      <Field label="Person">
-        <input value={person} onChange={(event) => setPerson(event.target.value)} placeholder="Person" />
-      </Field>
-      <Field label="Amount (₹)">
-        <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const paise = parsePaise(amount);
-        if (!person.trim() || paise == null) return;
-        session.state.lentBorrowed.push({ id: newGoalId(), person: person.trim(), amountPaise: paise, direction, note: null, settled: false });
-        await session.persist();
-        refresh();
-      }}>Save</button>
-      {session.state.lentBorrowed.map((item) => (
-        <div key={item.id} className="split">
-          <span>{item.person} · {item.direction} {displayPaise(item.amountPaise)}{item.settled ? " · settled" : ""}</span>
-          {!item.settled ? <button className="ghost" onClick={async () => { item.settled = true; await session.persist(); refresh(); }}>Settle</button> : null}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function SpendByDay({ session }: { session: LedgerSession }) {
   const month = yearMonthContaining(nowIso());
@@ -2272,70 +2395,6 @@ function SpendByMethod({ session }: { session: LedgerSession }) {
   );
 }
 
-function TripsForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [name, setName] = useState("");
-  const [budget, setBudget] = useState("");
-  return (
-    <div className="card">
-      <h2>Trips</h2>
-      <Field label="Trip name">
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa trip" />
-      </Field>
-      <Field label="Trip budget (₹)">
-        <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="Trip budget" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const paise = parsePaise(budget);
-        if (!name.trim() || paise == null) return;
-        session.state.trips.push({ id: newGoalId(), name: name.trim(), budgetPaise: paise });
-        await session.persist();
-        refresh();
-      }}>Plan trip</button>
-      {session.state.trips.map((trip) => <p key={trip.id}>{trip.name} · {displayPaise(trip.budgetPaise)}</p>)}
-    </div>
-  );
-}
-
-function GoalsForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [name, setName] = useState("");
-  const [target, setTarget] = useState("");
-  const [saved, setSaved] = useState("");
-  return (
-    <div className="card">
-      <h2>Saving for</h2>
-      <Field label="Goal name">
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Goal" />
-      </Field>
-      <Field label="Target amount (₹)">
-        <input value={target} onChange={(event) => setTarget(event.target.value)} placeholder="Target" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const targetPaise = parsePaise(target);
-        if (targetPaise == null) return;
-        session.state.goals.push({ id: newGoalId(), kind: "Custom", name: name.trim() || "Goal", targetPaise, currentSavedPaise: 0, targetDate: null, monthlyContributionPaise: 0 });
-        await session.persist();
-        refresh();
-      }}>Add goal</button>
-      {session.state.goals.map((goal) => (
-        <div key={goal.id}>
-          <p>{goal.name}: {displayPaise(goal.currentSavedPaise)} / {displayPaise(goal.targetPaise)}</p>
-          <div className="bar"><span style={{ width: `${Math.min(100, Math.trunc((goal.currentSavedPaise * 100) / Math.max(1, goal.targetPaise)))}%` }} /></div>
-          <Field label="Add saved amount (₹)">
-            <input value={saved} onChange={(event) => setSaved(event.target.value)} placeholder="Add saved amount" />
-          </Field>
-          <button className="ghost" onClick={async () => {
-            const paise = parsePaise(saved);
-            if (paise == null) return;
-            goal.currentSavedPaise += paise;
-            setSaved("");
-            await session.persist();
-            refresh();
-          }}>Add to goal</button>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function dateInputValue(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -2360,6 +2419,7 @@ function StatementPicker({ session, refresh, onImported, kind = "account", cardI
   const [statementDate, setStatementDate] = useState("");
   const [dueInput, setDueInput] = useState("");
   const [dueDateInput, setDueDateInput] = useState("");
+  const [confirmAddCard, setConfirmAddCard] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isCard = kind === "card";
   const cards = session.state.creditCards;
@@ -2459,9 +2519,23 @@ function StatementPicker({ session, refresh, onImported, kind = "account", cardI
           {detectedUnknown ? (
             <div className="import-note">
               <span>This statement is for card ··{info!.last4}, which isn't added yet.</span>
-              <button type="button" className="ghost-btn" onClick={() => void addDetectedCard()}><PlusIcon size={14} /> Add card ··{info!.last4}</button>
+              <button type="button" className="ghost-btn" onClick={() => setConfirmAddCard(true)}><PlusIcon size={14} /> Add card ··{info!.last4}</button>
             </div>
           ) : null}
+          <ConfirmDialog
+            config={
+              confirmAddCard && info?.last4
+                ? {
+                    title: `Add card ··${info.last4}?`,
+                    message: "Enter your 6-digit MFA code to confirm adding this card.",
+                    confirmLabel: "Add card",
+                    requireMfa: true,
+                    onConfirm: async () => { await addDetectedCard(); },
+                  }
+                : null
+            }
+            onClose={() => setConfirmAddCard(false)}
+          />
           {mismatch ? <p className="warn" style={{ margin: 0 }}>The statement shows card ··{info!.last4}, but ··{selectedCard!.last4} is selected.</p> : null}
           <div className="import-card-fields">
             <label className="field">
@@ -2653,12 +2727,79 @@ function DepositForm() {
   );
 }
 
-function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerSession; refresh: () => void; onLock: () => Promise<void>; onImport: () => void }) {
+type SettingsSectionId = "sb" | "cards" | "general" | "backup" | "security" | "reset";
+
+const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; title: string; subtitle: string }> = [
+  { id: "general", title: "General & Categories", subtitle: "Display name, demo mode and custom spending categories" },
+  { id: "sb", title: "Savings Account", subtitle: "Bank details, starting balance, statements & export" },
+  { id: "cards", title: "Credit Cards", subtitle: "Clear credit card transactions & imported statement balances" },
+  { id: "backup", title: "Encrypted Backup & Restore", subtitle: "Download or restore a passphrase-encrypted ledger backup" },
+  { id: "security", title: "Security & Session", subtitle: "Two-factor authentication (MFA) and sign out" },
+  { id: "reset", title: "Start over (all data)", subtitle: "Export all payments CSV or wipe every transaction" },
+];
+
+function SettingsAccordion({
+  id,
+  active,
+  setActive,
+  children,
+}: {
+  id: SettingsSectionId;
+  active: SettingsSectionId | null;
+  setActive: (id: SettingsSectionId | null) => void;
+  children: React.ReactNode;
+}) {
+  const section = SETTINGS_SECTIONS.find((item) => item.id === id)!;
+  const open = active === id;
+  return (
+    <div className={`card settings-acc ${open ? "open" : ""}`}>
+      <button type="button" className="settings-acc-head" aria-expanded={open} onClick={() => setActive(open ? null : id)}>
+        <div>
+          <strong>{section.title}</strong>
+          <span>{section.subtitle}</span>
+        </div>
+        <span className="settings-acc-chev"><ChevronRightIcon size={16} /></span>
+      </button>
+      {open ? (
+        <div className="settings-acc-body">
+          <div className="settings-pane-head">
+            <h3>{section.title}</h3>
+            <p>{section.subtitle}</p>
+          </div>
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SettingsForm({
+  session,
+  refresh,
+  onLock,
+  onImport,
+  embedded = false,
+  section,
+  onSection,
+}: {
+  session: LedgerSession;
+  refresh: () => void;
+  onLock: () => Promise<void>;
+  onImport: () => void;
+  embedded?: boolean;
+  section?: SettingsSectionId | null;
+  onSection?: (id: SettingsSectionId | null) => void;
+}) {
   const sbBal = session.savingsBalanceAvailable();
   const hasSbData = session.savingsTransactions().length > 0;
   const [sbDate, setSbDate] = useState(sbBal?.asOfDate ?? defaultStartingDate());
   const [sbAmount, setSbAmount] = useState(sbBal != null ? String(Math.trunc(sbBal.startingBalancePaise / 100)) : "");
   const [sbMessage, setSbMessage] = useState("");
+  const [sbBank, setSbBank] = useState(session.state.savingsAccount?.bankName ?? "");
+  const [sbLast4, setSbLast4] = useState(session.state.savingsAccount?.last4 ?? "");
+  const [sbAccountMessage, setSbAccountMessage] = useState("");
+  const [displayName, setDisplayName] = useState(session.state.settings.displayName ?? "");
+  const [displayNameMessage, setDisplayNameMessage] = useState("");
   const [confirmState, setConfirmState] = useState<ConfirmConfig | null>(null);
   const [cardMessage, setCardMessage] = useState("");
   const [category, setCategory] = useState("");
@@ -2669,13 +2810,179 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
   const [pendingName, setPendingName] = useState("");
   const [categoryMessage, setCategoryMessage] = useState("");
   const [resetMessage, setResetMessage] = useState("");
+  const [localSection, setLocalSection] = useState<SettingsSectionId | null>("general");
+  const activeSection = section !== undefined ? section : localSection;
+  const setActiveSection = onSection ?? setLocalSection;
   const month = yearMonthContaining(nowIso());
+  const acc = { active: activeSection, setActive: setActiveSection };
   return (
-    <div className="settings-stack">
-      <h2>Settings</h2>
+    <div className={`settings-stack ${embedded ? "embedded" : ""}`}>
+      {embedded ? null : <h2>Settings</h2>}
 
-      <p className="eyebrow" style={{ marginTop: 4 }}>Savings Account</p>
-      <div className="card settings-full">
+      <div className="settings-layout">
+      {embedded ? null : (
+      <nav className="settings-nav" aria-label="Settings sections">
+        {SETTINGS_SECTIONS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`settings-nav-item ${activeSection === item.id ? "active" : ""}`}
+            onClick={() => setActiveSection(item.id)}
+          >
+            <strong>{item.title}</strong>
+            <span>{item.subtitle}</span>
+          </button>
+        ))}
+      </nav>
+      )}
+      <div className="settings-panes">
+      {activeSection == null ? <p className="settings-pane-empty caption">Choose a section on the left.</p> : null}
+
+      <SettingsAccordion id="general" {...acc}>
+        <p className="settings-hint">Your account is signed in and your ledger syncs to Supabase.</p>
+        <div className="settings-field">
+          <label htmlFor="settings-display-name">Display name</label>
+          <div className="settings-inline">
+            <input
+              id="settings-display-name"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="e.g. Ravi"
+              maxLength={40}
+            />
+            <button
+              className="primary"
+              onClick={async () => {
+                session.setDisplayName(displayName);
+                await session.persist();
+                setDisplayNameMessage(session.lastSaveError ?? (session.state.settings.displayName ? "Display name saved." : "Display name cleared."));
+                refresh();
+              }}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+        {displayNameMessage ? <p className="settings-msg">{displayNameMessage}</p> : null}
+        <label className="settings-toggle">
+          <div>
+            <strong>Liquid glass</strong>
+            <span>iPhone-style frosted translucent surfaces with subtle light refraction on cards, bars, and modals.</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(session.state.settings.liquidGlassEnabled)}
+            onChange={async (event) => {
+              session.setLiquidGlass(event.target.checked);
+              await session.persist();
+              refresh();
+            }}
+          />
+        </label>
+        <label className="settings-toggle">
+          <div>
+            <strong>Demo mode</strong>
+            <span>Explore the app with three months of realistic sample data: salary, bills, two credit cards and a budget. Your real ledger is set aside untouched, and nothing you change in demo mode is saved.</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={session.isDemo}
+            onChange={async (event) => {
+              session.setDemoMode(event.target.checked);
+              await session.persist();
+              refresh();
+            }}
+          />
+        </label>
+        <div className="settings-field">
+          <label htmlFor="custom-category-input">Add custom category</label>
+          <div className="settings-inline">
+            <input
+              id="custom-category-input"
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              placeholder="e.g. Subscriptions, Pets, Books"
+            />
+            <button
+              className="primary"
+              onClick={async () => {
+                if (!category.trim()) return;
+                session.addCustomCategory(category, "consumption");
+                setCategory("");
+                await session.persist();
+                refresh();
+              }}
+            >
+              Add category
+            </button>
+          </div>
+        </div>
+        <div className="settings-field" style={{ marginTop: 14 }}>
+          <label>Your categories</label>
+          {session.state.categories.some((item) => item.isCustom) ? (
+            <div className="wrap">
+              {session.state.categories.filter((item) => item.isCustom).map((item) => (
+                <span key={item.id} className="removable-chip">
+                  {item.name}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.name}`}
+                    title={`Remove ${item.name}`}
+                    onClick={() => {
+                      setConfirmState({
+                        title: `Remove "${item.name}"?`,
+                        message: `Remove the "${item.name}" custom category?`,
+                        confirmLabel: "Remove",
+                        danger: true,
+                        onConfirm: async () => {
+                          const problem = session.deleteCustomCategory(item.id);
+                          if (problem) { setCategoryMessage(problem); return; }
+                          setCategoryMessage(`Removed "${item.name}".`);
+                          await session.persist();
+                          refresh();
+                        },
+                      });
+                    }}
+                  >
+                    <XIcon size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="settings-hint" style={{ margin: 0 }}>No custom categories yet. Built-in categories can't be removed.</p>
+          )}
+          {categoryMessage ? <p className="settings-msg">{categoryMessage}</p> : null}
+        </div>
+      </SettingsAccordion>
+
+      <SettingsAccordion id="sb" {...acc}>
+        <h3 className="settings-section-title" style={{ margin: 0 }}>Account details</h3>
+        <p className="settings-hint">Shown on your Home balance card, for example "HDFC Bank ••2049". Saved with your ledger in Supabase.</p>
+        <div className="settings-grid-2">
+          <div className="settings-field">
+            <label htmlFor="settings-sb-bank">Bank name</label>
+            <input id="settings-sb-bank" value={sbBank} onChange={(event) => setSbBank(event.target.value)} placeholder="e.g. ICICI Bank" maxLength={40} />
+          </div>
+          <div className="settings-field">
+            <label htmlFor="settings-sb-last4">Account last 4 digits</label>
+            <input id="settings-sb-last4" inputMode="numeric" value={sbLast4} onChange={(event) => setSbLast4(event.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="e.g. 4821" maxLength={4} />
+          </div>
+        </div>
+        <button
+          className="primary"
+          onClick={async () => {
+            const error = session.setSavingsAccount(sbBank, sbLast4);
+            if (error) { setSbAccountMessage(error); return; }
+            await session.persist();
+            setSbAccountMessage(session.lastSaveError ?? (session.state.savingsAccount ? "Account details saved." : "Account details cleared."));
+            refresh();
+          }}
+        >
+          Save account details
+        </button>
+        {sbAccountMessage ? <p className="settings-msg">{sbAccountMessage}</p> : null}
+        <div className="settings-divider" />
         <div className="split">
           <h3 className="settings-section-title" style={{ margin: 0 }}>Starting balance</h3>
           {sbBal ? <strong className="sb-available-amt">{displayPaise(sbBal.availablePaise)}</strong> : null}
@@ -2764,10 +3071,9 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           </button>
         </div>
         {sbMessage ? <p className="settings-msg">{sbMessage}</p> : null}
-      </div>
+      </SettingsAccordion>
 
-      <p className="eyebrow" style={{ marginTop: 4 }}>Credit Cards</p>
-      <div className="card settings-full">
+      <SettingsAccordion id="cards" {...acc}>
         <h3 className="settings-section-title">Credit card data</h3>
         <p className="settings-hint">Add cards, edit limits/billing dates, and import card PDF statements from the Cards page. Use this button to wipe only credit card transactions and statement balances.</p>
         <button
@@ -2792,91 +3098,9 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           Clear credit card payments
         </button>
         {cardMessage ? <p className="settings-msg">{cardMessage}</p> : null}
-      </div>
+      </SettingsAccordion>
 
-      <p className="eyebrow" style={{ marginTop: 4 }}>Others</p>
-      <div className="card">
-        <h3 className="settings-section-title">General &amp; Categories</h3>
-        <p className="settings-hint">Your account is signed in and your ledger syncs to Supabase.</p>
-        <label className="settings-toggle">
-          <div>
-            <strong>Show sample data</strong>
-            <span>Show only built-in demo transactions (your real entries stay safely hidden until turned off).</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={session.state.settings.demoModeEnabled}
-            onChange={async (event) => {
-              session.setDemoMode(event.target.checked);
-              await session.persist();
-              refresh();
-            }}
-          />
-        </label>
-        <div className="settings-field">
-          <label htmlFor="custom-category-input">Add custom category</label>
-          <div className="settings-inline">
-            <input
-              id="custom-category-input"
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
-              placeholder="e.g. Subscriptions, Pets, Books"
-            />
-            <button
-              className="primary"
-              onClick={async () => {
-                if (!category.trim()) return;
-                session.addCustomCategory(category, "consumption");
-                setCategory("");
-                await session.persist();
-                refresh();
-              }}
-            >
-              Add category
-            </button>
-          </div>
-        </div>
-        <div className="settings-field" style={{ marginTop: 14 }}>
-          <label>Your categories</label>
-          {session.state.categories.some((item) => item.isCustom) ? (
-            <div className="wrap">
-              {session.state.categories.filter((item) => item.isCustom).map((item) => (
-                <span key={item.id} className="removable-chip">
-                  {item.name}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${item.name}`}
-                    title={`Remove ${item.name}`}
-                    onClick={() => {
-                      setConfirmState({
-                        title: `Remove "${item.name}"?`,
-                        message: `Remove the "${item.name}" custom category?`,
-                        confirmLabel: "Remove",
-                        danger: true,
-                        onConfirm: async () => {
-                          const problem = session.deleteCustomCategory(item.id);
-                          if (problem) { setCategoryMessage(problem); return; }
-                          setCategoryMessage(`Removed "${item.name}".`);
-                          await session.persist();
-                          refresh();
-                        },
-                      });
-                    }}
-                  >
-                    <XIcon size={12} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="settings-hint" style={{ margin: 0 }}>No custom categories yet. Built-in categories can't be removed.</p>
-          )}
-          {categoryMessage ? <p className="settings-msg">{categoryMessage}</p> : null}
-        </div>
-      </div>
-
-      <div className="card">
-        <h3 className="settings-section-title">Encrypted Backup &amp; Restore</h3>
+      <SettingsAccordion id="backup" {...acc}>
         <p className="settings-hint">Backups are encrypted with a passphrase (12+ characters) that is never stored.</p>
         <div className="settings-grid-2">
           <div className="settings-field">
@@ -2980,12 +3204,23 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           </button>
         </div>
         {message ? <p className="settings-msg">{message}</p> : null}
-      </div>
+      </SettingsAccordion>
 
-      <div className="card">
-        <h3 className="settings-section-title">Start over (all data)</h3>
+      <SettingsAccordion id="security" {...acc}>
+        <MfaSettingsCard />
+        <div className="settings-divider" />
+        <div className="settings-account-row">
+          <div>
+            <h3 className="settings-section-title">Session</h3>
+            <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out and lock your ledger on this device.</p>
+          </div>
+          <button className="primary" onClick={() => void onLock()}>Sign out</button>
+        </div>
+      </SettingsAccordion>
+
+      <SettingsAccordion id="reset" {...acc}>
         <p className="settings-hint">
-          Download a full CSV or delete every payment (both Savings Account and Credit Cards). Cards, categories, budgets, goals, and learned merchant categories stay.
+          Download a full CSV or delete every payment (both Savings Account and Credit Cards). Cards, categories, budgets, and learned merchant categories stay.
         </p>
         <div className="settings-grid-2">
           <button
@@ -3018,18 +3253,8 @@ function SettingsForm({ session, refresh, onLock, onImport }: { session: LedgerS
           </button>
         </div>
         {resetMessage ? <p className="settings-msg">{resetMessage}</p> : null}
+      </SettingsAccordion>
       </div>
-
-      <MfaSettingsCard />
-
-      <div className="card">
-        <div className="settings-account-row">
-          <div>
-            <h3 className="settings-section-title">Session</h3>
-            <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out and lock your ledger on this device.</p>
-          </div>
-          <button className="primary" onClick={() => void onLock()}>Sign out</button>
-        </div>
       </div>
       <ConfirmDialog config={confirmState} onClose={() => setConfirmState(null)} />
     </div>
@@ -3399,8 +3624,8 @@ function cardCycle(billingDay: number, iso: string): { startMs: number; endMs: n
   return {
     startMs,
     endMs,
-    startLabel: `${day} ${MONTHS[month - 1].slice(0, 3)}`,
-    dueLabel: `${day} ${MONTHS[nextMonth - 1].slice(0, 3)}`,
+    startLabel: `${String(day).padStart(2, "0")}-${String(month).padStart(2, "0")}-${year}`,
+    dueLabel: `${String(day).padStart(2, "0")}-${String(nextMonth).padStart(2, "0")}-${nextYear}`,
   };
 }
 
@@ -3462,6 +3687,11 @@ function MethodSelect({ session, id, method, cardLast4, onChange }: {
 
 function compact(paise: number): string {
   const rupees = Math.trunc(paise / 100);
+  const abs = Math.abs(rupees);
+  if (abs >= 100000) {
+    const lakhs = (abs / 100000).toFixed(2).replace(/\.?0+$/, "");
+    return `${rupees < 0 ? "-" : ""}₹${lakhs}L`;
+  }
   if (rupees >= 1000) return `₹${Math.trunc(rupees / 1000)}K`;
   return displayPaise(paise);
 }

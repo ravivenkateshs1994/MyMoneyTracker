@@ -47,30 +47,24 @@ export function emptyLedger(exportedAt: string): PersonalLedgerState {
     ownAccounts: [],
     recurringRules: [],
     creditCards: [],
-    emis: [],
-    bills: [],
-    splitGroups: [],
-    splitExpenses: [],
-    lentBorrowed: [],
     incomeSources: [],
-    trips: [],
     savingsStartingBalance: null,
+    savingsAccount: null,
   };
 }
 
 export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState {
   const base = emptyLedger(state.exportedAt || new Date().toISOString());
   return {
-    ...base,
-    ...state,
+    schemaVersion: state.schemaVersion ?? base.schemaVersion,
+    edition: state.edition === LEGACY_LEDGER_EDITION || !state.edition ? LEDGER_EDITION : state.edition,
+    exportedAt: state.exportedAt || base.exportedAt,
     categories: state.categories?.length ? state.categories : base.categories,
     recurringRules: state.recurringRules ?? [],
     creditCards: state.creditCards ?? [],
-    emis: state.emis ?? [],
-    bills: state.bills ?? [],
-    splitGroups: state.splitGroups ?? [],
-    splitExpenses: state.splitExpenses ?? [],
+    incomeSources: state.incomeSources ?? [],
     savingsStartingBalance: state.savingsStartingBalance ?? null,
+    savingsAccount: state.savingsAccount ?? null,
     transactions: state.transactions ?? [],
     reviewItems: state.reviewItems ?? [],
     merchantCorrections: state.merchantCorrections ?? [],
@@ -83,7 +77,6 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
       salaryDay: normalizeSalaryDay(state.settings?.salaryDay),
       edition: state.settings?.edition === LEGACY_LEDGER_EDITION || !state.settings?.edition ? LEDGER_EDITION : state.settings.edition,
     },
-    edition: state.edition === LEGACY_LEDGER_EDITION || !state.edition ? LEDGER_EDITION : state.edition,
   };
 }
 
@@ -219,17 +212,12 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
   }
 
   const creditCards = mergeById(current.creditCards, incoming.creditCards);
-  const emis = mergeById(current.emis, incoming.emis);
-  const bills = mergeById(current.bills, incoming.bills);
-  const splitGroups = mergeById(current.splitGroups, incoming.splitGroups);
-  const splitExpenses = mergeById(current.splitExpenses, incoming.splitExpenses);
 
   const corrections = [...current.merchantCorrections];
   const correctionKeys = new Set(corrections.map((item) => item.merchantKey));
-  const lentBorrowed = mergeById(current.lentBorrowed, incoming.lentBorrowed);
   const incomeSources = mergeById(current.incomeSources, incoming.incomeSources);
-  const trips = mergeById(current.trips, incoming.trips);
   const savingsStartingBalance = incoming.savingsStartingBalance ?? current.savingsStartingBalance ?? null;
+  const savingsAccount = incoming.savingsAccount ?? current.savingsAccount ?? null;
   for (const correction of incoming.merchantCorrections) {
     if (!correctionKeys.has(correction.merchantKey)) corrections.push(correction);
   }
@@ -261,14 +249,9 @@ function merge(current: PersonalLedgerState, incoming: PersonalLedgerState): Per
     ownAccounts: accounts,
     recurringRules,
     creditCards,
-    emis,
-    bills,
-    splitGroups,
-    splitExpenses,
-    lentBorrowed,
     incomeSources,
-    trips,
     savingsStartingBalance,
+    savingsAccount,
   };
 }
 

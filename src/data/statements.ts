@@ -90,15 +90,16 @@ export function detectCardStatementInfo(name: string, bytes: Uint8Array): CardSt
 export function cardStatementInfoFromText(text: string): CardStatementInfo {
   const flat = text.replace(/\s+/g, " ");
   const masked = flat.match(/\b\d{4,6}[X*x•]{4,10}(\d{4})\b/) ?? flat.match(/(?:XXXX|xxxx|\*{4})[\s-]?(\d{4})\b/);
-  const period = flat.match(/statement period\s*:?\s*.+?\s+to\s+([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}[-\/\s][A-Za-z]{3,9}[-\/\s]\d{2,4}|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-  const statementDate = flat.match(new RegExp(`statement date\\s*:?\\s*(${DATE})`, "i"));
+  const period = flat.match(/statement period\s*:?\s*.+?\s+to\s+([A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}[-\/\s][A-Za-z]{3,9}[-\/\s]\d{2,4}|\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4})/i);
+  const statementDate = flat.match(new RegExp(`statement date\\s*(?:\\([^)]*\\))?\\s*[:\\-]?\\s*(${DATE})`, "i"));
   const periodEnd = summaryDate(period?.[1] ?? statementDate?.[1] ?? null);
   let dueDate: string | null = null;
   // Statements also print sample calculations, so only a date shortly after the period end counts.
   if (periodEnd) {
-    for (const match of flat.matchAll(new RegExp(`due date\\s*[:\\-]?\\s*(${DATE})`, "gi"))) {
+    const periodMs = Date.parse(periodEnd);
+    for (const match of flat.matchAll(new RegExp(`(?:payment\\s+)?due\\s*(?:date|by|on)(?:\\s*\\([^)]*\\))?\\s*[:\\-]?\\s*(${DATE})`, "gi"))) {
       const candidate = summaryDate(match[1]);
-      const days = candidate ? (Date.parse(candidate) - Date.parse(periodEnd)) / 86_400_000 : -1;
+      const days = candidate ? (Date.parse(candidate) - periodMs) / 86_400_000 : -1;
       if (candidate && days >= 1 && days <= 40) {
         dueDate = candidate;
         break;
@@ -107,7 +108,6 @@ export function cardStatementInfoFromText(text: string): CardStatementInfo {
     // Some PDFs (e.g. ICICI) print the statement date and payment due date as two consecutive dates
     // without inline labels (e.g. "December 12, 2026" followed by "December 30, 2026").
     if (!dueDate) {
-      const periodMs = Date.parse(periodEnd);
       const dateTokens = [...flat.matchAll(new RegExp(DATE, "gi"))].map((m) => summaryDate(m[0]));
       for (let i = 0; i + 1 < dateTokens.length; i++) {
         const first = dateTokens[i];
@@ -116,6 +116,19 @@ export function cardStatementInfoFromText(text: string): CardStatementInfo {
         const days = (Date.parse(second) - periodMs) / 86_400_000;
         if (days >= 1 && days <= 40) {
           dueDate = second;
+          break;
+        }
+      }
+    }
+    // Multi-column PDF headers can place other tokens between the statement date and payment due date.
+    // Transactions are always <= periodEnd, so a date 10–40 days after periodEnd in the top summary is the due date.
+    if (!dueDate) {
+      const headerDates = [...flat.slice(0, 2000).matchAll(new RegExp(DATE, "gi"))].map((m) => summaryDate(m[0]));
+      for (const candidate of headerDates) {
+        if (!candidate) continue;
+        const days = (Date.parse(candidate) - periodMs) / 86_400_000;
+        if (days >= 10 && days <= 40) {
+          dueDate = candidate;
           break;
         }
       }
@@ -131,7 +144,7 @@ export function cardStatementInfoFromText(text: string): CardStatementInfo {
 }
 
 const MONTH = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*";
-const DATE = `\\b${MONTH}\\s+\\d{1,2},?\\s+\\d{4}\\b|(?<![.,])\\b\\d{1,2}[-\\/\\s]${MONTH}[-\\/\\s]\\d{2,4}\\b|\\b\\d{1,2}\\/\\d{1,2}\\/\\d{2,4}\\b`;
+const DATE = `\\b${MONTH}\\s+\\d{1,2},?\\s+\\d{4}\\b|(?<![.,])\\b\\d{1,2}[-\\/\\s]${MONTH}[-\\/\\s]\\d{2,4}\\b|\\b\\d{1,2}[\\/-]\\d{1,2}[\\/-]\\d{2,4}\\b`;
 
 function summaryDate(text: string | null): string | null {
   if (!text) return null;

@@ -57,8 +57,11 @@ function detectType(text: string): TransactionType {
 
 function extractAmountPaise(text: string): number | null {
   const match =
-    text.match(/(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ??
-    text.match(/(?:debited|credited|spent|paid|sent|received)\s+(?:by\s+|for\s+|of\s+)?(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+    text.match(/(?:rs\.?|inr|₹)\s*[-.:]?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ??
+    text.match(/(?:debited|credited|spent|paid|sent|received)\s+(?:by\s+|for\s+|of\s+)?(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ??
+    text.match(/([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:rs\.?|inr|rupees)\b/i) ??
+    text.match(/(?:transaction|payment)\s+of\s+(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ??
+    text.match(/(?:amount|amt|sum)\b[^0-9]{0,24}?([0-9][0-9,]*(?:\.\d{1,2})?)/i);
   if (!match?.[1]) return null;
   const paise = parsePaise(match[1].replace(/,/g, ""));
   return paise != null && paise > 0 ? paise : null;
@@ -77,14 +80,19 @@ function extractMerchant(text: string, fallback = "Bank Alert"): string {
   const patterns = [
     /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
     /\bInfo\s*:\s*([A-Za-z0-9@._&*' -]{2,50})/i,
-    /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/i,
-    /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/i,
+    /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
+    /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
   ];
+  const reject = /^(a\/c|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|\d{1,2}:\d{2}(?::\d{2})?)$/i;
+  // Subjects like "Transaction alert for your ICICI Bank debit card" must not
+  // be mistaken for the merchant — keep scanning for the real "at <merchant>".
+  const junk = /icici\s+bank|debit\s+card|credit\s+card|dear\s+customer|^your\b/i;
   for (const pattern of patterns) {
-    const m = text.match(pattern);
-    if (m?.[1]) {
+    const matches = pattern.global ? text.matchAll(pattern) : [text.match(pattern)];
+    for (const m of matches) {
+      if (!m?.[1]) continue;
       const cleaned = cleanMerchant(m[1]);
-      if (cleaned.length >= 2 && !/^(a\/c|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|\d{1,2}:\d{2}(?::\d{2})?)$/i.test(cleaned)) {
+      if (cleaned.length >= 2 && !reject.test(cleaned) && !junk.test(cleaned)) {
         return cleaned;
       }
     }
@@ -115,7 +123,14 @@ export function parseIngestText(
 ): ParsedIngestPayment | null {
   const text = rawText.replace(/\s+/g, " ").trim();
   if (!text) return null;
-  if (/\b(otp|one[\s-]?time[\s-]?password|verification\s+code)\b/i.test(text) && !/\b(debited|credited|spent|used\s+for)\b/i.test(text)) {
+  // OTP-only messages carry no currency amount and no transaction wording.
+  // Bank alert footers often mention OTP, so only bail out when the message
+  // also has neither a money amount nor transaction phrasing.
+  if (
+    /\b(otp|one[\s-]?time[\s-]?password|verification\s+code)\b/i.test(text) &&
+    !/(?:rs\.?|inr|₹)\s*[0-9]/i.test(text) &&
+    !/\b(debited|credited|spent|used\s+for|carried\s+out|transaction\s+of)\b/i.test(text)
+  ) {
     return null;
   }
   const knownCard = (last4: string | null) => (last4 && cards.some((card) => card.last4 === last4) ? last4 : null);

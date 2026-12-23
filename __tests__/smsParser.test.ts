@@ -147,6 +147,30 @@ Dear Customer, Your ICICI Bank Account XX1234 has been debited with INR 10,000.0
     expect(parsed?.cardLast4).toBeNull();
   });
 
+  test("parses ICICI debit card email with carried-out wording and OTP footer", () => {
+    const email = `Transaction alert for your ICICI Bank debit card
+Dear Customer, a transaction of Rs. 486.00 was carried out using your ICICI Bank Debit Card ending with XX1234 at SWIGGY on 23-Dec-2026. Please never share your password or OTP with anyone.`;
+    const parsed = parseIngestText(email, categories);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(48600);
+    expect(parsed?.paymentMethod).toBe("Debit Card");
+    expect(parsed?.cardLast4).toBeNull();
+    expect(parsed?.merchant.toLowerCase()).toContain("swiggy");
+  });
+
+  test("parses amount written after the number and Amount-labelled amounts", () => {
+    const suffix = `Transaction alert for your ICICI Bank debit card
+Dear Customer, 486.00 INR has been debited from your ICICI Bank Debit Card ending with XX1234 towards SWIGGY on 23-Dec-2026.`;
+    const parsedSuffix = parseIngestText(suffix, categories);
+    expect(parsedSuffix?.amountPaise).toBe(48600);
+    expect(parsedSuffix?.paymentMethod).toBe("Debit Card");
+
+    const labelled = `Transaction alert for your ICICI Bank debit card
+Dear Customer, your ICICI Bank Debit Card ending with XX1234 was used at SWIGGY on 23-Dec-2026. Amount debited: 486.00.`;
+    const parsedLabelled = parseIngestText(labelled, categories);
+    expect(parsedLabelled?.amountPaise).toBe(48600);
+  });
+
   test("ignores OTP emails", () => {
     const otp = "Dear Customer, 482910 is your One Time Password (OTP) for your ICICI Bank login. Do not share it with anyone.";
     expect(parseIngestText(otp, categories)).toBeNull();

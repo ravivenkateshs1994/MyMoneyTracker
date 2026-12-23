@@ -299,6 +299,13 @@ export interface RecurringRule {
   active: boolean;
 }
 
+export interface CreditCardStatementRecord {
+  statementDate: string;
+  dueDate: string | null;
+  totalDuePaise: number;
+  estimated: boolean;
+}
+
 export interface CreditCardAccount {
   id: string;
   name: string;
@@ -312,6 +319,8 @@ export interface CreditCardAccount {
   /** True when the total due was worked out from the statement rows, not read or typed. */
   statementDueEstimated?: boolean;
   dueDate?: string | null;
+  /** Imported statement history (newest first), including historical statements. */
+  statements?: CreditCardStatementRecord[];
 }
 
 /** Imports a statement as rows of one credit card instead of a bank account. */
@@ -466,12 +475,22 @@ export interface PersonalDeviceSettings {
   demoModeEnabled: boolean;
   /** Day of month the salary / savings cycle starts on (1–28). Defaults to 28. */
   salaryDay?: number;
+  /** Optional display name shown in the Home greeting. */
+  displayName?: string | null;
+  /** Enables iPhone-style translucent liquid glass surfaces. */
+  liquidGlassEnabled?: boolean;
 }
 
 /** Starting balance for the savings account as of a specific India date (YYYY-MM-DD). */
 export interface SavingsStartingBalance {
   asOfDate: string;
   amountPaise: number;
+}
+
+/** Display label for the savings account (bank name and last 4 digits). */
+export interface SavingsAccountInfo {
+  bankName: string;
+  last4: string | null;
 }
 
 export interface PersonalLedgerState {
@@ -488,14 +507,9 @@ export interface PersonalLedgerState {
   ownAccounts: OwnAccount[];
   recurringRules: RecurringRule[];
   creditCards: CreditCardAccount[];
-  emis: EmiPlan[];
-  bills: PlannedBill[];
-  splitGroups: SplitGroup[];
-  splitExpenses: SplitExpense[];
-  lentBorrowed: LentBorrowed[];
   incomeSources: IncomeSource[];
-  trips: TripPlan[];
   savingsStartingBalance?: SavingsStartingBalance | null;
+  savingsAccount?: SavingsAccountInfo | null;
 }
 
 export interface RestorePreview {
