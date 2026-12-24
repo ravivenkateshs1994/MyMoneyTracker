@@ -61,6 +61,6 @@ migrateSqliteIfNeeded()
   })
   .finally(() => {
     server.listen(PORT, HOST, () => {
-      process.stdout.write(`MyMoneyTracker is at http://${HOST}:${PORT} and stores the ledger in Supabase.\n`);
+      process.stdout.write(`MyMoneyTracker is at http://${HOST}:${PORT} and stores your data in Supabase.\n`);
     });
   });

@@ -66,7 +66,7 @@ export async function writeLedger(state: PersonalLedgerState): Promise<void> {
     pin_iterations: row?.pin_iterations ?? null,
     updated_at: new Date().toISOString(),
   });
-  if (error) throw new Error(`Supabase could not save the ledger: ${error.message}`);
+  if (error) throw new Error(`Supabase could not save MoneyTracker data: ${error.message}`);
 }
 
 export async function readPin(): Promise<PinRecord | null> {
