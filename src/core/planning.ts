@@ -592,23 +592,10 @@ export function buildSalaryCycleHistory(
   const detectedStarts = Array.from(byMonth.values()).sort((a, b) => b.localeCompare(a));
 
   const periods: Array<{ startDate: string; endDate: string; autoDetected: boolean }> = [];
-  if (detectedStarts.length > 0) {
-    for (let i = 0; i < Math.min(detectedStarts.length, count); i += 1) {
-      const startDate = detectedStarts[i];
-      const endDate = i === 0 ? today : prevYmd(detectedStarts[i - 1]);
-      periods.push({ startDate, endDate, autoDetected: true });
-    }
-  } else {
-    const current = salaryCycleContaining(asOfIso, fallbackSalaryDay);
-    for (let i = 0; i < count; i += 1) {
-      const cycle = i === 0 ? current : addSalaryCycles(current, -i, fallbackSalaryDay);
-      if (!cycle) break;
-      periods.push({
-        startDate: cycle.startDate,
-        endDate: i === 0 && today < cycle.endDate ? today : cycle.endDate,
-        autoDetected: false,
-      });
-    }
+  for (let i = 0; i < Math.min(detectedStarts.length, count); i += 1) {
+    const startDate = detectedStarts[i];
+    const endDate = i === 0 ? today : prevYmd(detectedStarts[i - 1]);
+    periods.push({ startDate, endDate, autoDetected: true });
   }
 
   return periods.map(({ startDate, endDate, autoDetected }) => {

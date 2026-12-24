@@ -960,7 +960,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   );
 }
 
-function MonthNav({ offset, setOffset, back = 180, forward = 3 }: { offset: number; setOffset: (value: number) => void; back?: number; forward?: number }) {
+function MonthNav({ offset, setOffset, back = 180, forward = 0 }: { offset: number; setOffset: (value: number) => void; back?: number; forward?: number }) {
   const now = yearMonthContaining(nowIso());
   const current = addMonths(now, offset) ?? now;
   const minMonth = addMonths(now, -back) ?? now;
@@ -1128,13 +1128,22 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
         <div className="week">
           {days.map((iso, index) => {
             const day = indiaParts(iso);
-            const spent = spentOnDay(savingsTransactions, iso) > 0;
-            const isToday = startOfIndiaDay(iso) === startOfIndiaDay(today);
-            const isFocus = startOfIndiaDay(iso) === startOfIndiaDay(focusIso);
+            const dayStart = startOfIndiaDay(iso);
+            const todayStart = startOfIndiaDay(today);
+            const isFuture = dayStart > todayStart;
+            const spent = !isFuture && spentOnDay(savingsTransactions, iso) > 0;
+            const isToday = dayStart === todayStart;
+            const isFocus = dayStart === startOfIndiaDay(focusIso);
             return (
-              <button key={iso} type="button" onClick={() => { setSelectedIso(iso); }} style={{ background: "transparent", border: 0, padding: 0 }}>
+              <button
+                key={iso}
+                type="button"
+                disabled={isFuture}
+                onClick={() => { if (!isFuture) setSelectedIso(iso); }}
+                style={{ background: "transparent", border: 0, padding: 0 }}
+              >
                 <span>{WEEK[index]}</span>
-                <div className={`day ${spent ? "spent" : ""} ${isToday ? "today" : ""} ${isFocus && !isToday ? "focus" : ""}`}>{day.day}</div>
+                <div className={`day ${spent ? "spent" : ""} ${isToday ? "today" : ""} ${isFocus && !isToday ? "focus" : ""} ${isFuture ? "future" : ""}`}>{day.day}</div>
               </button>
             );
           })}
@@ -1153,7 +1162,6 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
         {visible.length > 0 ? (
           <div className="inset split">
             <span>This week spent {displayPaise(weekSpentPaise)}</span>
-            <button className="ghost" onClick={onWrap}>See</button>
           </div>
         ) : <p>Add a payment to see this week.</p>}
       </div>
@@ -1227,6 +1235,8 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   );
   const [dayFilter, setDayFilter] = useState<number | null>(drill?.day ?? null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const setOffset = (value: number) => {
     setOffsetState(value);
@@ -1238,19 +1248,13 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   }, [searchFocusTick]);
 
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
-  const chips = ["All", "Rent", "Investments", "EMI/Bill", "Grocery", "Food", "Travel"];
-  const methodChips = ["All", "UPI", "Debit Card", "Cash", "Net Banking"];
+  const allCategories = session.state.categories.length > 0 ? session.state.categories : CategoryCatalog.standard().categories;
+  const methodChips: string[] = ["All", "UPI", "Debit Card", "Net Banking", "Bank Transfer", "Cash", "Wallet", "Other"];
   const rows = session.visibleTransactions()
     .filter((txn) => txn.paymentMethod !== "Credit Card")
     .filter((txn) => yearMonthContains(month, txn.transactionDate))
     .filter((txn) => `${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}`.toLowerCase().includes(query.toLowerCase()) || displayPaise(txn.amountPaise).includes(query))
-    .filter((txn) => {
-      if (chip === "All") return true;
-      const name = session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? "";
-      if (chip === "EMI/Bill") return /emi|bill|electric|utilit|rent/i.test(name);
-      if (chip === "Grocery") return /grocer/i.test(name);
-      return name.toLowerCase().includes(chip.toLowerCase()) || txn.categoryID === chip.toLowerCase();
-    })
+    .filter((txn) => chip === "All" || txn.categoryID === chip)
     .filter((txn) => method === "All" || (method.startsWith("card:") ? txn.cardLast4 === method.slice(5) : txn.paymentMethod === method))
     .filter((txn) => payFilter === "all" || paymentKind(txn) === payFilter)
     .filter((txn) => !categoryFilter || txn.categoryID === categoryFilter.id)
@@ -1260,6 +1264,8 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   const receivedTotal = rows.filter((txn) => paymentKind(txn) === "received").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
   const groups = groupByDay(rows);
   const open = session.visibleTransactions().find((txn) => txn.id === openId) ?? null;
+  const activeSheetFilters = (chip !== "All" ? 1 : 0) + (method !== "All" ? 1 : 0);
+  const activeCategoryName = chip === "All" ? null : (allCategories.find((item) => item.id === chip)?.name ?? chip);
   const hasFilters = Boolean(query.trim()) || chip !== "All" || payFilter !== "all" || method !== "All" || categoryFilter != null || dayFilter != null;
   const clearFilters = () => {
     setQuery("");
@@ -1279,29 +1285,64 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
       <SavingsBalanceCard session={session} />
       <div className="screen-grid payments-grid">
       <aside className="col-filters">
-      <div className="searchbox">
-        <span className="search-ico"><SearchIcon size={16} /></span>
-        <input
-          ref={searchRef}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search shop, amount, category or method (Shortcut: /)"
-        />
-        {query ? (
-          <button className="search-clear" type="button" aria-label="Clear search" onClick={() => setQuery("")}>
-            <XIcon size={14} />
+      <div className="pay-search-row">
+        <div className="searchbox">
+          <span className="search-ico"><SearchIcon size={16} /></span>
+          <input
+            ref={searchRef}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search shop, amount, category or method (Shortcut: /)"
+          />
+          {query ? (
+            <button className="search-clear" type="button" aria-label="Clear search" onClick={() => setQuery("")}>
+              <XIcon size={14} />
+            </button>
+          ) : null}
+        </div>
+        {!isDesktop ? (
+          <button
+            type="button"
+            className={`pay-filter-btn ${activeSheetFilters > 0 ? "active" : ""}`}
+            onClick={() => setFiltersOpen(true)}
+          >
+            <SlidersIcon size={15} />
+            <span>Filters</span>
+            {activeSheetFilters > 0 ? <span className="pay-filter-badge">{activeSheetFilters}</span> : null}
           </button>
         ) : null}
       </div>
-      <div className="segmented pay-direction" role="group" aria-label="Show spent, received, or all payments">
-        {([["all", "All"], ["spent", "Spent"], ["received", "Received"]] as Array<[PayFilter, string]>).map(([item, label]) => (
-          <button key={item} type="button" className={payFilter === item ? "active" : ""} aria-pressed={payFilter === item} onClick={() => setPayFilter(item)}>{label}</button>
-        ))}
-      </div>
-      <div className="wrap">{chips.map((item) => <button key={item} className={`pill ${chip === item ? "active" : ""}`} onClick={() => setChip(item)}>{item}</button>)}</div>
-      <div className="wrap" style={{ marginTop: 6 }}>{methodChips.map((item) => <button key={item} className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>)}</div>
-      {categoryFilter || dayFilter != null ? (
+      {isDesktop ? (
+        <>
+          <p className="pay-filter-label">Categories</p>
+          <div className="wrap">
+            <button type="button" className={`pill ${chip === "All" ? "active" : ""}`} onClick={() => setChip("All")}>All</button>
+            {allCategories.map((item) => (
+              <button key={item.id} type="button" className={`pill ${chip === item.id ? "active" : ""}`} onClick={() => setChip(item.id)}>{item.name}</button>
+            ))}
+          </div>
+          <p className="pay-filter-label" style={{ marginTop: 10 }}>Payment methods</p>
+          <div className="wrap">
+            {methodChips.map((item) => (
+              <button key={item} type="button" className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>
+            ))}
+          </div>
+        </>
+      ) : null}
+      {(!isDesktop && (activeCategoryName || method !== "All")) || categoryFilter || dayFilter != null ? (
         <div className="wrap" style={{ marginTop: 8 }}>
+          {!isDesktop && activeCategoryName ? (
+            <span className="removable-chip">
+              {activeCategoryName}
+              <button type="button" aria-label={`Remove ${activeCategoryName} filter`} onClick={() => setChip("All")}><XIcon size={12} /></button>
+            </span>
+          ) : null}
+          {!isDesktop && method !== "All" ? (
+            <span className="removable-chip">
+              {method}
+              <button type="button" aria-label={`Remove ${method} filter`} onClick={() => setMethod("All")}><XIcon size={12} /></button>
+            </span>
+          ) : null}
           {categoryFilter ? (
             <span className="removable-chip">
               {categoryFilter.name}
@@ -1316,18 +1357,13 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
           ) : null}
         </div>
       ) : null}
-      <div className="filter-summary">
-        <span>
-          {rows.length} payment{rows.length === 1 ? "" : "s"}
-          {" · "}<span className="sum-spent">Spent {spentTotal > 0 ? `-${displayPaise(spentTotal)}` : displayPaise(0)}</span>
-          {" · "}<span className="sum-received">Received {receivedTotal > 0 ? `+${displayPaise(receivedTotal)}` : displayPaise(0)}</span>
-        </span>
-        {hasFilters ? (
-          <button className="ghost" onClick={clearFilters}>Clear filters</button>
-        ) : null}
-      </div>
       </aside>
       <section className="col-list">
+      <div className="segmented pay-direction" role="group" aria-label="Show spent, received, or all payments">
+        {([["all", "All"], ["spent", "Spent"], ["received", "Received"]] as Array<[PayFilter, string]>).map(([item, label]) => (
+          <button key={item} type="button" className={payFilter === item ? "active" : ""} aria-pressed={payFilter === item} onClick={() => setPayFilter(item)}>{label}</button>
+        ))}
+      </div>
       {groups.length > 0 ? (
         groups.map((group) => <DayGroup key={group.title} title={group.title} rows={group.rows} session={session} onOpen={setOpenId} />)
       ) : (
@@ -1342,9 +1378,49 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
           )}
         </div>
       )}
+      <div className="filter-summary">
+        <span>
+          {rows.length} payment{rows.length === 1 ? "" : "s"}
+          {" · "}<span className="sum-spent">Spent {spentTotal > 0 ? `-${displayPaise(spentTotal)}` : displayPaise(0)}</span>
+          {" · "}<span className="sum-received">Received {receivedTotal > 0 ? `+${displayPaise(receivedTotal)}` : displayPaise(0)}</span>
+        </span>
+        {hasFilters ? (
+          <button className="ghost" onClick={clearFilters}>Clear filters</button>
+        ) : null}
+      </div>
       </section>
       </div>
       {open ? <EditSheet session={session} transaction={open} refresh={() => { refresh(); onNotify("Payment updated"); }} onClose={() => setOpenId(null)} /> : null}
+      {filtersOpen ? (
+        <div className="sheet" onClick={() => setFiltersOpen(false)}>
+          <div className="panel" onClick={(event) => event.stopPropagation()}>
+            <div className="handle" />
+            <div className="sheet-head">
+              <h2>Filters</h2>
+              <button className="iconbtn" type="button" onClick={() => setFiltersOpen(false)} aria-label="Close"><XIcon size={16} /></button>
+            </div>
+            <p className="pay-filter-label">Categories</p>
+            <div className="wrap">
+              <button type="button" className={`pill ${chip === "All" ? "active" : ""}`} onClick={() => setChip("All")}>All</button>
+              {allCategories.map((item) => (
+                <button key={item.id} type="button" className={`pill ${chip === item.id ? "active" : ""}`} onClick={() => setChip(item.id)}>{item.name}</button>
+              ))}
+            </div>
+            <p className="pay-filter-label" style={{ marginTop: 14 }}>Payment methods</p>
+            <div className="wrap">
+              {methodChips.map((item) => (
+                <button key={item} type="button" className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>
+              ))}
+            </div>
+            <div className="pay-sheet-foot">
+              <button type="button" className="btn-secondary" onClick={() => { setChip("All"); setMethod("All"); setFiltersOpen(false); }}>Reset</button>
+              <button type="button" className="primary" style={{ marginTop: 0 }} onClick={() => setFiltersOpen(false)}>
+                Show {rows.length} payment{rows.length === 1 ? "" : "s"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -1584,10 +1660,11 @@ function useMeasuredWidth<T extends HTMLElement>(): [React.RefObject<T | null>, 
 }
 
 function niceTicks(max: number, count = 3): number[] {
-  if (max <= 0) return [0];
+  if (!Number.isFinite(max) || max <= 0) return [0];
   const raw = max / count;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= raw) ?? raw;
+  const found = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= raw) ?? raw;
+  const step = Math.max(100, Math.ceil(found));
   const ticks = [0];
   while (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
@@ -1794,10 +1871,10 @@ function MethodSplit({ items }: { items: Array<{ method: string; paise: number }
 }
 
 function SpendCalendar({ month, daily, lastDay, todayDay }: { month: { year: number; month: number }; daily: number[]; lastDay: number; todayDay: number | null }) {
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [selectedDay, setSelectedDay] = useState<number | null>(todayDay);
   useEffect(() => {
-    setSelectedDay(null);
-  }, [month.year, month.month]);
+    setSelectedDay(todayDay);
+  }, [month.year, month.month, todayDay]);
   const lead = (new Date(Date.UTC(month.year, month.month - 1, 1)).getUTCDay() + 6) % 7;
   const spent = daily.slice(0, lastDay).filter((value) => value > 0).sort((a, b) => a - b);
   const cap = Math.max(1, spent[Math.floor((spent.length - 1) * 0.9)] ?? 1);
@@ -1823,7 +1900,7 @@ function SpendCalendar({ month, daily, lastDay, todayDay }: { month: { year: num
               title={label}
               aria-label={label}
               aria-pressed={isSelected}
-              onClick={() => setSelectedDay((prev) => (prev === day ? null : day))}
+              onClick={() => setSelectedDay((prev) => (prev === day ? todayDay : day))}
             >
               {day}
             </button>

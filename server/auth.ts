@@ -9,7 +9,8 @@ export interface PasswordHash {
 }
 
 const PASSWORD_ITERATIONS = 210_000;
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const MFA_CHALLENGE_TTL_MS = 1000 * 60 * 5; // 5 minutes
 
 export function validUsername(username: string): boolean {
@@ -49,13 +50,18 @@ function sessionSecret(): string {
   return secret;
 }
 
-export function signSessionToken(username: string, now = Date.now()): string {
-  const payload = Buffer.from(JSON.stringify({ u: username, exp: now + SESSION_TTL_MS })).toString("base64url");
+export interface SessionClaims {
+  username: string;
+  version: number;
+}
+
+export function signSessionToken(username: string, sessionVersion = 1, now = Date.now()): string {
+  const payload = Buffer.from(JSON.stringify({ u: username, v: sessionVersion, exp: now + SESSION_TTL_MS })).toString("base64url");
   const sig = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
-export function verifySessionToken(token: string | null, now = Date.now()): string | null {
+export function verifySession(token: string | null, now = Date.now()): SessionClaims | null {
   if (!token) return null;
   const dot = token.indexOf(".");
   if (dot < 1) return null;
@@ -66,12 +72,22 @@ export function verifySessionToken(token: string | null, now = Date.now()): stri
   const b = Buffer.from(expected);
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; exp?: number; mfa?: boolean };
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      u?: string;
+      v?: number;
+      exp?: number;
+      mfa?: boolean;
+    };
     if (decoded.mfa || !decoded.u || typeof decoded.exp !== "number" || decoded.exp < now) return null;
-    return decoded.u;
+    const version = typeof decoded.v === "number" && Number.isInteger(decoded.v) && decoded.v >= 1 ? decoded.v : 1;
+    return { username: decoded.u, version };
   } catch {
     return null;
   }
+}
+
+export function verifySessionToken(token: string | null, now = Date.now()): string | null {
+  return verifySession(token, now)?.username ?? null;
 }
 
 export function signMfaChallengeToken(username: string, now = Date.now()): string {

@@ -16,15 +16,16 @@ import {
   hashPassword,
   MIN_PASSWORD_LENGTH,
   passwordMatches,
+  SESSION_TTL_SECONDS,
   signMfaChallengeToken,
   signSessionToken,
   validPassword,
   validUsername,
   verifyMfaChallengeToken,
-  verifySessionToken,
+  verifySession,
 } from "./auth";
 import QRCode from "qrcode";
-import { createUser, findUserByUsername, hasAnyUser, readLedger, updateUserTotp, writeLedger } from "./db";
+import { bumpSessionVersion, createUser, findUserByUsername, hasAnyUser, readLedger, updateUserTotp, writeLedger, type UserRow } from "./db";
 import { loadEnv } from "./env";
 import { parseIngestText } from "./smsParser";
 import { AuthThrottle, lockedMessage } from "./throttle";
@@ -98,7 +99,15 @@ function cookieToken(req: IncomingMessage): string | null {
 
 function sessionCookie(token: string, req: IncomingMessage): string {
   const secure = process.env.VERCEL === "1" || req.headers["x-forwarded-proto"] === "https";
-  return `mmt_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 24 * 30}${secure ? "; Secure" : ""}`;
+  return `mmt_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_SECONDS}${secure ? "; Secure" : ""}`;
+}
+
+async function authenticatedUser(req: IncomingMessage): Promise<UserRow | null> {
+  const claims = verifySession(cookieToken(req));
+  if (!claims) return null;
+  const user = await findUserByUsername(claims.username);
+  if (!user || user.session_version !== claims.version) return null;
+  return user;
 }
 
 function clearSessionCookie(req: IncomingMessage): string {
@@ -176,8 +185,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
     if (url.pathname === "/api/status" && req.method === "GET") {
       const userExists = await hasAnyUser();
-      const username = verifySessionToken(cookieToken(req));
-      const user = userExists && username ? await findUserByUsername(username) : null;
+      const user = userExists ? await authenticatedUser(req) : null;
       send(res, 200, {
         userExists,
         unlocked: userExists && user != null,
@@ -205,7 +213,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       const created = await createUser(username, await hashPassword(password));
-      const token = signSessionToken(created.username);
+      const token = signSessionToken(created.username, created.session_version);
       send(res, 200, { ok: true, username: created.username }, { "Set-Cookie": sessionCookie(token, req) });
       return true;
     }
@@ -238,7 +246,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         });
         return true;
       }
-      const token = signSessionToken(user.username);
+      const token = signSessionToken(user.username, user.session_version);
       send(res, 200, { ok: true, username: user.username }, { "Set-Cookie": sessionCookie(token, req) });
       return true;
     }
@@ -256,25 +264,24 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       if (!(await checkCode(res, user.username, user.totp_secret, body.code, 401))) return true;
-      const token = signSessionToken(user.username);
+      const token = signSessionToken(user.username, user.session_version);
       send(res, 200, { ok: true, username: user.username }, { "Set-Cookie": sessionCookie(token, req) });
       return true;
     }
 
     if (url.pathname === "/api/mfa/setup" && req.method === "POST") {
-      const username = verifySessionToken(cookieToken(req));
-      if (!username) {
+      const user = await authenticatedUser(req);
+      if (!user) {
         send(res, 401, { error: "Sign in first." });
         return true;
       }
-      const existing = await findUserByUsername(username);
-      if (existing?.totp_enabled) {
+      if (user.totp_enabled) {
         send(res, 409, { error: "MFA is already enabled. Turn it off with a current code before setting it up again." });
         return true;
       }
       const secret = generateTotpSecret();
-      await updateUserTotp(username, secret, false);
-      const otpauthUri = totpOtpAuthUri(username, secret);
+      await updateUserTotp(user.username, secret, false);
+      const otpauthUri = totpOtpAuthUri(user.username, secret);
       const qrSvg = await QRCode.toString(otpauthUri, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
       send(res, 200, {
         secret,
@@ -285,70 +292,71 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (url.pathname === "/api/mfa/enable" && req.method === "POST") {
-      const username = verifySessionToken(cookieToken(req));
-      if (!username) {
+      const user = await authenticatedUser(req);
+      if (!user) {
         send(res, 401, { error: "Sign in first." });
         return true;
       }
       const body = (await readJsonBody(req)) as { code?: string };
-      const user = await findUserByUsername(username);
-      if (!user?.totp_secret) {
+      if (!user.totp_secret) {
         send(res, 400, { error: "Start MFA setup first." });
         return true;
       }
       if (
-        !(await checkCode(res, username, user.totp_secret, body.code, 400,
+        !(await checkCode(res, user.username, user.totp_secret, body.code, 400,
           "That 6-digit code did not match. Try the current code from your authenticator app."))
       ) {
         return true;
       }
-      await updateUserTotp(username, user.totp_secret, true);
+      await updateUserTotp(user.username, user.totp_secret, true);
       send(res, 200, { ok: true, mfaEnabled: true });
       return true;
     }
 
     if (url.pathname === "/api/mfa/disable" && req.method === "POST") {
-      const username = verifySessionToken(cookieToken(req));
-      if (!username) {
+      const user = await authenticatedUser(req);
+      if (!user) {
         send(res, 401, { error: "Sign in first." });
         return true;
       }
       const body = (await readJsonBody(req)) as { code?: string };
-      const user = await findUserByUsername(username);
-      if (!user?.totp_enabled || !user.totp_secret) {
+      if (!user.totp_enabled || !user.totp_secret) {
         send(res, 400, { error: "MFA is already disabled." });
         return true;
       }
-      if (!(await checkCode(res, username, user.totp_secret, body.code, 400))) return true;
-      await updateUserTotp(username, null, false);
-      send(res, 200, { ok: true, mfaEnabled: false });
+      if (!(await checkCode(res, user.username, user.totp_secret, body.code, 400))) return true;
+      await updateUserTotp(user.username, null, false);
+      const nextVersion = await bumpSessionVersion(user.username);
+      const token = signSessionToken(user.username, nextVersion);
+      send(res, 200, { ok: true, mfaEnabled: false }, { "Set-Cookie": sessionCookie(token, req) });
       return true;
     }
 
     if (url.pathname === "/api/mfa/confirm" && req.method === "POST") {
-      const username = verifySessionToken(cookieToken(req));
-      if (!username) {
+      const user = await authenticatedUser(req);
+      if (!user) {
         send(res, 401, { error: "Sign in first." });
         return true;
       }
       const body = (await readJsonBody(req)) as { code?: string };
-      const user = await findUserByUsername(username);
-      if (!user?.totp_enabled || !user.totp_secret) {
+      if (!user.totp_enabled || !user.totp_secret) {
         send(res, 400, { error: "Enable MFA in Settings → Two-factor authentication first." });
         return true;
       }
-      if (!(await checkCode(res, username, user.totp_secret, body.code, 400))) return true;
+      if (!(await checkCode(res, user.username, user.totp_secret, body.code, 400))) return true;
       send(res, 200, { ok: true });
       return true;
     }
 
     if ((url.pathname === "/api/logout" || url.pathname === "/api/lock") && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (user) await bumpSessionVersion(user.username);
       send(res, 200, { ok: true }, { "Set-Cookie": clearSessionCookie(req) });
       return true;
     }
 
     if (url.pathname === "/api/moneytracker" && req.method === "GET") {
-      if (!verifySessionToken(cookieToken(req))) {
+      if (!(await authenticatedUser(req))) {
         send(res, 401, { error: "Sign in first." });
         return true;
       }
@@ -357,7 +365,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (url.pathname === "/api/moneytracker" && req.method === "PUT") {
-      if (!verifySessionToken(cookieToken(req))) {
+      if (!(await authenticatedUser(req))) {
         send(res, 401, { error: "Sign in first." });
         return true;
       }

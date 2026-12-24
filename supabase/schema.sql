@@ -8,12 +8,14 @@ create table if not exists public.mymoneytracker_users (
   password_iterations integer not null,
   totp_secret text,
   totp_enabled boolean not null default false,
+  session_version integer not null default 1,
   created_at timestamptz not null default now()
 );
 
 alter table public.mymoneytracker_users
   add column if not exists totp_secret text,
-  add column if not exists totp_enabled boolean not null default false;
+  add column if not exists totp_enabled boolean not null default false,
+  add column if not exists session_version integer not null default 1;
 
 create table if not exists public.mymoneytracker (
   id smallint primary key check (id = 1),

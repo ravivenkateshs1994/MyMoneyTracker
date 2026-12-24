@@ -357,6 +357,8 @@ p { color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 6px 0; }
 .day.spent { border-color: var(--sage); background: var(--sage-soft); color: var(--sage); }
 .day.today { background: var(--brand); color: #fff; border-color: var(--brand); }
 .day.focus { border-color: var(--brand); background: var(--peri-soft); color: var(--peri); }
+.week > button:disabled { opacity: 0.38; cursor: not-allowed; }
+.day.future { color: var(--muted); }
 
 .card {
   background: var(--surface);
@@ -1521,6 +1523,60 @@ input:focus, select:focus, textarea:focus {
   background: var(--clay-soft);
   color: var(--clay);
   border-color: var(--clay-border);
+}
+
+/* Savings Account: mobile/tablet filter button & sheet */
+.pay-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pay-search-row .searchbox {
+  flex: 1;
+  min-width: 0;
+}
+.pay-filter-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 11px 13px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pay-filter-btn.active {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+.pay-filter-badge {
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.pay-filter-label {
+  margin: 4px 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.pay-sheet-foot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .plan-row-left {

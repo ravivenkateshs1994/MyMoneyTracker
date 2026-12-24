@@ -17,6 +17,7 @@ export interface UserRow {
   password_iterations: number;
   totp_secret: string | null;
   totp_enabled: boolean;
+  session_version: number;
 }
 
 interface TrackerRow {
@@ -96,14 +97,37 @@ export async function hasAnyUser(): Promise<boolean> {
   return (count ?? 0) > 0;
 }
 
+const USER_COLUMNS =
+  "id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled, session_version";
+const USER_COLUMNS_LEGACY =
+  "id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled";
+
+function normalizeUserRow(row: Partial<UserRow> | null): UserRow | null {
+  if (!row) return null;
+  return {
+    ...(row as UserRow),
+    session_version: typeof row.session_version === "number" && row.session_version >= 1 ? row.session_version : 1,
+  };
+}
+
 export async function findUserByUsername(username: string): Promise<UserRow | null> {
+  const normalized = username.trim().toLowerCase();
   const { data, error } = await supabase()
     .from("mymoneytracker_users")
-    .select("id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled")
-    .eq("username", username.trim().toLowerCase())
+    .select(USER_COLUMNS)
+    .eq("username", normalized)
     .maybeSingle();
+  if (error && /session_version/i.test(error.message)) {
+    const legacy = await supabase()
+      .from("mymoneytracker_users")
+      .select(USER_COLUMNS_LEGACY)
+      .eq("username", normalized)
+      .maybeSingle();
+    if (legacy.error) throw new Error(`Supabase could not read user: ${legacy.error.message}`);
+    return normalizeUserRow(legacy.data as Partial<UserRow> | null);
+  }
   if (error) throw new Error(`Supabase could not read user: ${error.message}`);
-  return (data as UserRow | null) ?? null;
+  return normalizeUserRow(data as Partial<UserRow> | null);
 }
 
 export async function createUser(username: string, password: PasswordHash): Promise<UserRow> {
@@ -116,10 +140,35 @@ export async function createUser(username: string, password: PasswordHash): Prom
       password_hash_hex: password.hashHex,
       password_iterations: password.iterations,
     })
-    .select("id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled")
+    .select(USER_COLUMNS)
     .single();
+  if (error && /session_version/i.test(error.message)) {
+    const legacy = await supabase()
+      .from("mymoneytracker_users")
+      .select(USER_COLUMNS_LEGACY)
+      .eq("username", normalized)
+      .single();
+    if (legacy.error) throw new Error(`Supabase could not create user: ${legacy.error.message}`);
+    return normalizeUserRow(legacy.data as Partial<UserRow>)!;
+  }
   if (error) throw new Error(`Supabase could not create user: ${error.message}`);
-  return data as UserRow;
+  return normalizeUserRow(data as Partial<UserRow>)!;
+}
+
+export async function bumpSessionVersion(username: string): Promise<number> {
+  const user = await findUserByUsername(username);
+  if (!user) return 1;
+  const next = user.session_version + 1;
+  const { error } = await supabase()
+    .from("mymoneytracker_users")
+    .update({ session_version: next })
+    .eq("username", user.username);
+  if (error && /session_version/i.test(error.message)) {
+    process.stderr.write("Run supabase/schema.sql to add session_version for revocable sessions.\n");
+    return user.session_version;
+  }
+  if (error) throw new Error(`Supabase could not revoke sessions: ${error.message}`);
+  return next;
 }
 
 export async function updateUserTotp(username: string, secret: string | null, enabled: boolean): Promise<void> {
