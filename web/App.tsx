@@ -560,35 +560,93 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const otpRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (mfaToken) otpRef.current?.focus();
+  }, [mfaToken]);
+
+  const submitMfa = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!mfaToken || busy) return;
+    setBusy(true);
+    try {
+      setMessage("");
+      await verifyMfaLogin(mfaToken, mfaCode);
+      onDone();
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Verification failed.");
+      otpRef.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitAuth = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      setMessage("");
+      if (mode === "register") {
+        if (password !== confirm) { setMessage("The two passwords do not match."); return; }
+        await registerUser(username, password);
+        onDone();
+      } else {
+        const result = await loginUser(username, password);
+        if (result.mfaRequired && result.mfaToken) {
+          setMfaToken(result.mfaToken);
+          setMfaCode("");
+          return;
+        }
+        onDone();
+      }
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (mfaToken) {
     return (
       <Gate>
         <h1>Two-factor verification.</h1>
-        <p>Enter the 6-digit code from your authenticator app (Google Authenticator, Authy, 1Password).</p>
-        <Field label="Authenticator code">
-          <input
-            inputMode="numeric"
-            autoComplete="off"
-            maxLength={6}
-            value={mfaCode}
-            onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-            placeholder="6-digit code"
-          />
-        </Field>
-        {message ? <p className="warn">{message}</p> : null}
-        <button className="primary" onClick={async () => {
-          try {
-            setMessage("");
-            await verifyMfaLogin(mfaToken, mfaCode);
-            onDone();
-          } catch (reason) {
-            setMessage(reason instanceof Error ? reason.message : "Verification failed.");
-          }
-        }}>Verify &amp; sign in</button>
-        <button className="btn-secondary" style={{ marginTop: 8 }} onClick={() => { setMfaToken(null); setMfaCode(""); setMessage(""); }}>
-          Back to sign in
-        </button>
+        <p>Enter the 6-digit code from your authenticator app.</p>
+        <form
+          onSubmit={(event) => void submitMfa(event)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setMfaToken(null);
+              setMfaCode("");
+              setMessage("");
+            }
+          }}
+        >
+          <Field label="Authenticator code">
+            <input
+              ref={otpRef}
+              autoFocus
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={mfaCode}
+              onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="6-digit code"
+            />
+          </Field>
+          {message ? <p className="warn" role="alert">{message}</p> : null}
+          <button type="submit" className="primary" disabled={busy}>Verify &amp; sign in</button>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ marginTop: 8 }}
+            onClick={() => { setMfaToken(null); setMfaCode(""); setMessage(""); }}
+          >
+            Back to sign in
+          </button>
+        </form>
       </Gate>
     );
   }
@@ -596,39 +654,23 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
   return (
     <Gate>
       <h1>{mode === "register" ? "Create your login." : "Sign in."}</h1>
-      <p>Your user is stored in Supabase with a PBKDF2 password hash.</p>
-      <Field label="Username">
-        <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
-      </Field>
-      <Field label="Password">
-        <input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
-      </Field>
-      {mode === "register" ? (
-        <Field label="Repeat password">
-          <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat password" />
+      <form onSubmit={(event) => void submitAuth(event)}>
+        <Field label="Username">
+          <input autoFocus autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
         </Field>
-      ) : null}
-      {message ? <p className="warn">{message}</p> : null}
-      <button className="primary" onClick={async () => {
-        try {
-          setMessage("");
-          if (mode === "register") {
-            if (password !== confirm) { setMessage("The two passwords do not match."); return; }
-            await registerUser(username, password);
-            onDone();
-          } else {
-            const result = await loginUser(username, password);
-            if (result.mfaRequired && result.mfaToken) {
-              setMfaToken(result.mfaToken);
-              setMfaCode("");
-              return;
-            }
-            onDone();
-          }
-        } catch (reason) {
-          setMessage(reason instanceof Error ? reason.message : "Sign-in failed.");
-        }
-      }}>{mode === "register" ? "Create user and continue" : "Sign in"}</button>
+        <Field label="Password">
+          <input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
+        </Field>
+        {mode === "register" ? (
+          <Field label="Repeat password">
+            <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat password" />
+          </Field>
+        ) : null}
+        {message ? <p className="warn" role="alert">{message}</p> : null}
+        <button type="submit" className="primary" disabled={busy}>
+          {mode === "register" ? "Create user and continue" : "Sign in"}
+        </button>
+      </form>
     </Gate>
   );
 }
@@ -2806,7 +2848,7 @@ const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; title: string; subtitle:
   { id: "sb", title: "Savings Account", subtitle: "Bank details, starting balance, statements & export" },
   { id: "cards", title: "Credit Cards", subtitle: "Clear credit card transactions & imported statement balances" },
   { id: "backup", title: "Encrypted Backup & Restore", subtitle: "Download or restore a passphrase-encrypted MoneyTracker backup" },
-  { id: "security", title: "Security & Session", subtitle: "Two-factor authentication (MFA) and sign out" },
+  { id: "security", title: "Security", subtitle: "Two-factor authentication (MFA)" },
   { id: "reset", title: "Start over (all data)", subtitle: "Export all payments CSV or wipe every transaction" },
 ];
 
@@ -2890,6 +2932,13 @@ function SettingsForm({
   return (
     <div className={`settings-stack ${embedded ? "embedded" : ""}`}>
       {embedded ? null : <h2>Settings</h2>}
+      <div className="card settings-account-row">
+        <div>
+          <h3 className="settings-section-title">Session</h3>
+          <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out MoneyTracker on this device.</p>
+        </div>
+        <button type="button" className="primary" onClick={() => void onLock()}>Sign out</button>
+      </div>
 
       <div className="settings-layout">
       {embedded ? null : (
@@ -3280,14 +3329,6 @@ function SettingsForm({
 
       <SettingsAccordion id="security" {...acc}>
         <MfaSettingsCard />
-        <div className="settings-divider" />
-        <div className="settings-account-row">
-          <div>
-            <h3 className="settings-section-title">Session</h3>
-            <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out and lock MoneyTracker on this device.</p>
-          </div>
-          <button className="primary" onClick={() => void onLock()}>Sign out</button>
-        </div>
       </SettingsAccordion>
 
       <SettingsAccordion id="reset" {...acc}>
