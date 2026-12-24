@@ -28,6 +28,9 @@
   --butter: #7a5608;
   --butter-soft: #fdf5e2;
   --danger: #d64532;
+  --amber: #a86a06;
+  --amber-soft: #fdf5e2;
+  --amber-border: #f1dba4;
   --warn: #a86a06;
   --shadow: 0 1px 2px #0c2f450a, 0 12px 28px -20px #0c2f4518;
   --shadow-strong: 0 2px 4px #0c2f450d, 0 20px 40px -24px #0c2f4526;
@@ -1440,6 +1443,19 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--clay-border);
 }
 .ins-salary-stat.clay strong { color: var(--clay); }
+.ins-salary-stat.amber {
+  background: var(--amber-soft, #fdf5e2);
+  border-color: var(--amber-border, #f1dba4);
+}
+.ins-salary-stat.amber strong { color: var(--amber, #a86a06); }
+.ins-cash-bar {
+  background: var(--amber-soft, #fdf5e2);
+  border: 1px solid var(--amber-border, #f1dba4);
+}
+.ins-cash-card .btn-secondary {
+  flex: none;
+  white-space: nowrap;
+}
 .ins-salary-bar-wrap {
   display: grid;
   gap: 6px;

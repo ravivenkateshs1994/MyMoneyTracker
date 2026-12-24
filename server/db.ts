@@ -206,6 +206,35 @@ export async function deleteThrottle(key: string): Promise<void> {
   if (error) throw new Error(`Supabase could not clear sign-in attempts: ${error.message}`);
 }
 
+export interface PushSubscriptionRow {
+  endpoint: string;
+  username: string;
+  subscription: unknown;
+}
+
+export async function upsertPushSubscription(endpoint: string, username: string, subscription: unknown): Promise<void> {
+  const { error } = await supabase().from("mymoneytracker_push_subscriptions").upsert({
+    endpoint,
+    username,
+    subscription,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(`Supabase could not save the push subscription: ${error.message}`);
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+  const { error } = await supabase().from("mymoneytracker_push_subscriptions").delete().eq("endpoint", endpoint);
+  if (error) throw new Error(`Supabase could not remove the push subscription: ${error.message}`);
+}
+
+export async function listPushSubscriptions(): Promise<PushSubscriptionRow[]> {
+  const { data, error } = await supabase()
+    .from("mymoneytracker_push_subscriptions")
+    .select("endpoint, username, subscription");
+  if (error) throw new Error(`Supabase could not read push subscriptions: ${error.message}`);
+  return (data ?? []) as PushSubscriptionRow[];
+}
+
 /** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */
 export async function migrateSqliteIfNeeded(): Promise<void> {
   const path = join(process.cwd(), "data", "mymoneytracker.sqlite");

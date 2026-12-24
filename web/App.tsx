@@ -5,7 +5,7 @@ import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } fro
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
 import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
-import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, categoryTotals, summarizeMonth } from "../src/core/planning";
+import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
 import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
@@ -17,7 +17,7 @@ import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { LIQUID_GLASS_PREF_KEY } from "../src/client/storage";
 import { colorForCategory } from "../src/client/theme";
-import { disableMfa, enableMfa, localStatus, lockApp, loginUser, registerUser, startMfaSetup, verifyMfaLogin, type MfaSetupResult } from "./api";
+import { disableMfa, enableMfa, localStatus, lockApp, loginUser, pushStatus, registerUser, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
@@ -720,6 +720,15 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   const initial = routeFromPath(window.location.pathname);
   const [tab, setTab] = useState<Tab>(initial.tab);
   const [adding, setAdding] = useState(false);
+  const [addPresetCash, setAddPresetCash] = useState(false);
+  const openAdd = (cashPreset = false) => {
+    setAddPresetCash(cashPreset);
+    setAdding(true);
+  };
+  const closeAdd = () => {
+    setAdding(false);
+    setAddPresetCash(false);
+  };
   const [planPage, setPlanPage] = useState<PlanPage>(initial.planPage);
   const [wrapOpen, setWrapOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -733,6 +742,19 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Deep link from the cash-reminder push notification: /savings?add=cash
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("add") === "cash") {
+      openAdd(true);
+      params.delete("add");
+      const query = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    }
+    // Runs once on mount; openAdd is stable enough for this one-shot check.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const liquidGlass = Boolean(session.state.settings.liquidGlassEnabled);
@@ -834,7 +856,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setAdding(false);
+        closeAdd();
         setWrapOpen(false);
         return;
       }
@@ -844,7 +866,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
       }
       if (event.key.toLowerCase() === "n") {
         event.preventDefault();
-        setAdding(true);
+        openAdd();
       } else if (event.key === "/") {
         event.preventDefault();
         navigate("payments");
@@ -913,7 +935,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             refresh={refresh}
             onReload={onReload}
             onNotify={notify}
-            onAdd={() => setAdding(true)}
+            onAdd={() => openAdd()}
             onOpenPlan={(page) => navigate("plan", page)}
             onWrap={() => setWrapOpen(true)}
           />
@@ -924,13 +946,13 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             session={session}
             refresh={refresh}
             onNotify={notify}
-            onAdd={() => setAdding(true)}
+            onAdd={() => openAdd()}
             searchFocusTick={searchFocusTick}
             drill={drill}
           />
         ) : null}
         {tab === "cards" ? <CardsScreen session={session} refresh={refresh} /> : null}
-        {tab === "insights" ? <InsightsScreen session={session} /> : null}
+        {tab === "insights" ? <InsightsScreen session={session} onAddCash={() => openAdd(true)} /> : null}
         {tab === "plan" ? <PlanScreen session={session} refresh={refresh} page={planPage} setPage={(next) => navigate("plan", next)} onLock={onLock} /> : null}
       </div>
       <nav className={`mobile-nav ${scrolled ? "show-tablet" : ""}`} aria-label="Mobile navigation">
@@ -942,13 +964,22 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
         ))}
       </nav>
       {tab === "payments" ? (
-        <button className="fab" onClick={() => setAdding(true)} aria-label="Add payment" title="Add payment (Shortcut: N)">
+        <button className="fab" onClick={() => openAdd()} aria-label="Add payment" title="Add payment (Shortcut: N)">
           <PlusIcon size={20} />
           <span>Add</span>
           <span className="kbd">N</span>
         </button>
       ) : null}
-      {adding ? <AddSheet session={session} refresh={() => { refresh(); notify("Payment saved"); }} onClose={() => setAdding(false)} /> : null}
+      {adding ? (
+        <AddSheet
+          key={addPresetCash ? "add-cash" : "add-std"}
+          session={session}
+          refresh={() => { refresh(); notify("Payment saved"); }}
+          onClose={closeAdd}
+          initialMode={addPresetCash ? "manual" : undefined}
+          initialMethod={addPresetCash ? "Cash" : undefined}
+        />
+      ) : null}
       {wrapOpen ? <WrapStory session={session} onClose={() => setWrapOpen(false)} /> : null}
       {toast ? (
         <div className="toast" role="status" aria-live="polite">
@@ -1425,7 +1456,7 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   );
 }
 
-function InsightsScreen({ session }: { session: LedgerSession }) {
+function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddCash: () => void }) {
   const [offset, setOffset] = useState(0);
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
   // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
@@ -1452,6 +1483,7 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
   const daily = pace.cumulative.map((value, index) => value - (index > 0 ? pace.cumulative[index - 1] : 0));
   const salaryCycles = buildSalaryCycleHistory(savingsTransactions, nowIso(), session.state.settings.salaryDay ?? 28, 4);
   const activeCycle = salaryCycles[0] ?? null;
+  const cashWallet = cashWalletSummary(savingsTransactions, session.state.savingsStartingBalance?.asOfDate ?? null);
   return (
     <>
       <p className="eyebrow">Savings account pace, not just a score</p>
@@ -1553,6 +1585,40 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
               ))}
             </div>
           ) : null}
+        </div>
+      ) : null}
+      {cashWallet.hasCash ? (
+        <div className="card ins-card ins-cash-card">
+          <div className="split ins-salary-head">
+            <div>
+              <h2>Untracked cash</h2>
+              <p className="ins-sub" style={{ marginBottom: 0 }}>ATM withdrawals vs logged cash spends</p>
+            </div>
+            <button type="button" className="btn-secondary" onClick={onAddCash}>+ Log cash</button>
+          </div>
+          <div className="ins-salary-stats">
+            <div className="ins-salary-stat">
+              <small>Withdrawn</small>
+              <strong>{displayPaise(cashWallet.cashInPaise)}</strong>
+            </div>
+            <div className="ins-salary-stat sage">
+              <small>Logged</small>
+              <strong>{displayPaise(cashWallet.loggedPaise)}</strong>
+            </div>
+            <div className="ins-salary-stat amber">
+              <small>Unaccounted</small>
+              <strong>{displayPaise(cashWallet.unaccountedPaise)}</strong>
+            </div>
+          </div>
+          <div className="ins-salary-bar-wrap">
+            <div className="ins-salary-bar ins-cash-bar">
+              <span style={{ width: `${cashWallet.loggedPct}%` }} />
+            </div>
+            <div className="ins-salary-bar-meta">
+              <span>{cashWallet.loggedPct}% logged</span>
+              <span>{displayPaise(cashWallet.unaccountedPaise)} still unaccounted</span>
+            </div>
+          </div>
         </div>
       ) : null}
       <div className="screen-grid insights-grid">
@@ -2180,8 +2246,8 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   );
 }
 
-function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refresh: () => void; onClose: () => void }) {
-  const [mode, setMode] = useState<"quick" | "manual" | "import">("quick");
+function AddSheet({ session, refresh, onClose, initialMode, initialMethod }: { session: LedgerSession; refresh: () => void; onClose: () => void; initialMode?: "quick" | "manual" | "import"; initialMethod?: PaymentMethod }) {
+  const [mode, setMode] = useState<"quick" | "manual" | "import">(initialMode ?? "quick");
   const [importKind, setImportKind] = useState<"account" | "card">("account");
   const [text, setText] = useState("");
   const [message, setMessage] = useState("");
@@ -2260,7 +2326,7 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
           </div>
         ) : null}
 
-        {mode === "manual" ? <ManualFields session={session} refresh={refresh} onSaved={onClose} /> : null}
+        {mode === "manual" ? <ManualFields session={session} refresh={refresh} onSaved={onClose} defaultMethod={initialMethod} /> : null}
 
         {mode === "import" ? (
           <div>
@@ -2283,9 +2349,9 @@ function AddSheet({ session, refresh, onClose }: { session: LedgerSession; refre
   );
 }
 
-function ManualFields({ session, refresh, onSaved }: { session: LedgerSession; refresh: () => void; onSaved: () => void }) {
+function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: LedgerSession; refresh: () => void; onSaved: () => void; defaultMethod?: PaymentMethod }) {
   const [type, setType] = useState<TransactionType>("Expense");
-  const [method, setMethod] = useState<PaymentMethod>("UPI");
+  const [method, setMethod] = useState<PaymentMethod>(defaultMethod ?? "UPI");
   const [cardLast4, setCardLast4] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
@@ -3415,6 +3481,64 @@ function SettingsAccordion({
   );
 }
 
+function CashReminderToggle() {
+  const [enabled, setEnabled] = useState(false);
+  const [supported, setSupported] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    pushStatus()
+      .then((status) => {
+        setSupported(status.supported);
+        setEnabled(status.subscribed);
+      })
+      .catch(() => setSupported(false));
+  }, []);
+
+  const onToggle = async (checked: boolean) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (checked) {
+        await subscribePush();
+        setEnabled(true);
+        setMessage("Daily cash reminder on — we'll nudge you at 8:00 PM when withdrawn cash is still unaccounted.");
+      } else {
+        await unsubscribePush();
+        setEnabled(false);
+        setMessage("Daily cash reminder off.");
+      }
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Could not change the cash reminder.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <label className="settings-toggle">
+        <div>
+          <strong>Daily cash reminder · 8:00 PM</strong>
+          <span>
+            {supported
+              ? "Push notification at 8:00 PM IST when withdrawn cash is still unaccounted and no cash spend was logged today."
+              : "Push notifications need a supported browser over HTTPS. On iPhone, add MyMoneyTracker to your Home Screen first, then turn this on."}
+          </span>
+        </div>
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={!supported || busy}
+          onChange={(event) => void onToggle(event.target.checked)}
+        />
+      </label>
+      {message ? <p className="settings-msg">{message}</p> : null}
+    </>
+  );
+}
+
 function SettingsForm({
   session,
   refresh,
@@ -3538,6 +3662,7 @@ function SettingsForm({
             }}
           />
         </label>
+        <CashReminderToggle />
         <div className="settings-field">
           <label htmlFor="custom-category-input">Add custom category</label>
           <div className="settings-inline">

@@ -34,9 +34,19 @@ create table if not exists public.mymoneytracker_auth_throttle (
   updated_at timestamptz not null default now()
 );
 
+-- Web Push subscriptions for the daily cash reminder (one row per browser/device).
+create table if not exists public.mymoneytracker_push_subscriptions (
+  endpoint text primary key,
+  username text not null,
+  subscription jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 alter table public.mymoneytracker_users enable row level security;
 alter table public.mymoneytracker enable row level security;
 alter table public.mymoneytracker_auth_throttle enable row level security;
+alter table public.mymoneytracker_push_subscriptions enable row level security;
 
 -- No policies on purpose. The server uses the service role key,
 -- which bypasses RLS. The anon key cannot read or write these tables.

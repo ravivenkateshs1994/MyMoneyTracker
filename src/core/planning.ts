@@ -551,6 +551,69 @@ function shortRangeLabel(startDate: string, endDate: string): string {
   return `${a} – ${b}`;
 }
 
+export interface CashWalletSummary {
+  /** ATM withdrawals + cash income/refunds, in paise. */
+  cashInPaise: number;
+  /** Cash expenses/investments you logged, in paise. */
+  loggedPaise: number;
+  /** CashIn − Logged, clamped at 0. Carries across months (physical cash does). */
+  unaccountedPaise: number;
+  /** 0–100 share of cash-in that has been logged. */
+  loggedPct: number;
+  hasCash: boolean;
+}
+
+function isCashIn(txn: Transaction): boolean {
+  if (txn.flags.isCashWithdrawal) return true;
+  return (
+    txn.paymentMethod === "Cash" &&
+    (txn.flags.countsAsIncome || txn.transactionType === "Income" || txn.transactionType === "Refund")
+  );
+}
+
+function isCashOut(txn: Transaction): boolean {
+  return (
+    txn.paymentMethod === "Cash" &&
+    (txn.flags.countsAsConsumptionExpense || txn.flags.countsAsInvestment)
+  );
+}
+
+/**
+ * Physical cash wallet: money taken out at an ATM (or received in cash) minus
+ * cash spends you logged. Cumulative — optionally from `startDateYmd` (YYYY-MM-DD,
+ * e.g. your starting-balance date). Never negative.
+ */
+export function cashWalletSummary(
+  transactions: Transaction[],
+  startDateYmd?: string | null,
+): CashWalletSummary {
+  let cashInPaise = 0;
+  let loggedPaise = 0;
+  for (const txn of transactions) {
+    if (!affectsTotals(txn)) continue;
+    if (startDateYmd && indiaDateString(txn.transactionDate) < startDateYmd) continue;
+    const amount = Math.abs(txn.amountPaise);
+    if (isCashIn(txn)) cashInPaise = saturatingAdd(cashInPaise, amount);
+    else if (isCashOut(txn)) loggedPaise = saturatingAdd(loggedPaise, amount);
+  }
+  const unaccountedPaise = Math.max(0, cashInPaise - loggedPaise);
+  const loggedPct = cashInPaise > 0 ? Math.min(100, Math.round((loggedPaise * 100) / cashInPaise)) : 0;
+  return {
+    cashInPaise,
+    loggedPaise,
+    unaccountedPaise,
+    loggedPct,
+    hasCash: cashInPaise > 0 || loggedPaise > 0,
+  };
+}
+
+/** True when a cash expense/investment was logged on the given India date (YYYY-MM-DD). */
+export function hasLoggedCashSpendOn(transactions: Transaction[], indiaDateYmd: string): boolean {
+  return transactions.some(
+    (txn) => affectsTotals(txn) && isCashOut(txn) && indiaDateString(txn.transactionDate) === indiaDateYmd,
+  );
+}
+
 /** Auto-detects the latest salary/income credit India date (YYYY-MM-DD) on or before `asOfIso`. */
 export function detectLatestSalaryDate(transactions: Transaction[], asOfIso: string): string | null {
   const today = indiaDateString(asOfIso);

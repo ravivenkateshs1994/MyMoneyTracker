@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { dayDistance, startOfIndiaDay } from "../src/core/calendar";
+import { dayDistance, indiaDateString, startOfIndiaDay } from "../src/core/calendar";
 import { CategoryCatalog } from "../src/core/category";
 import { normalizeLedger } from "../src/core/ledger";
 import { merchantKey } from "../src/core/merchant";
+import { displayPaise } from "../src/core/money";
 import { IngestionPipeline } from "../src/core/pipeline";
+import { cashWalletSummary, hasLoggedCashSpendOn } from "../src/core/planning";
 import {
   InMemoryMerchantCategoryStore,
   InMemoryOwnAccountRegistry,
@@ -25,7 +27,20 @@ import {
   verifySession,
 } from "./auth";
 import QRCode from "qrcode";
-import { bumpSessionVersion, createUser, findUserByUsername, hasAnyUser, readLedger, updateUserTotp, writeLedger, type UserRow } from "./db";
+import webPush from "web-push";
+import {
+  bumpSessionVersion,
+  createUser,
+  deletePushSubscription,
+  findUserByUsername,
+  hasAnyUser,
+  listPushSubscriptions,
+  readLedger,
+  updateUserTotp,
+  upsertPushSubscription,
+  writeLedger,
+  type UserRow,
+} from "./db";
 import { loadEnv } from "./env";
 import { parseIngestText } from "./smsParser";
 import { AuthThrottle, lockedMessage } from "./throttle";
@@ -108,6 +123,15 @@ async function authenticatedUser(req: IncomingMessage): Promise<UserRow | null> 
   const user = await findUserByUsername(claims.username);
   if (!user || user.session_version !== claims.version) return null;
   return user;
+}
+
+/** Configures Web Push from VAPID_* env vars. Returns false when push is not set up yet. */
+function configureWebPush(): boolean {
+  const publicKey = process.env.VAPID_PUBLIC_KEY?.trim() ?? "";
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim() ?? "";
+  if (!publicKey || !privateKey) return false;
+  webPush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || "mailto:you@example.com", publicKey, privateKey);
+  return true;
 }
 
 function clearSessionCookie(req: IncomingMessage): string {
@@ -372,6 +396,96 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const incoming = normalizeLedger((await readJsonBody(req)) as PersonalLedgerState);
       await writeLedger(incoming);
       send(res, 200, { ok: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/push/vapid-public-key" && req.method === "GET") {
+      const publicKey = process.env.VAPID_PUBLIC_KEY?.trim() ?? "";
+      if (!publicKey || !process.env.VAPID_PRIVATE_KEY?.trim()) {
+        send(res, 503, { error: "Push notifications are not configured on the server yet. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (see .env.example)." });
+        return true;
+      }
+      send(res, 200, { publicKey });
+      return true;
+    }
+
+    if (url.pathname === "/api/push/subscribe" && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (!user) {
+        send(res, 401, { error: "Sign in first." });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } } };
+      const subscription = body.subscription;
+      if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+        send(res, 400, { error: "A complete push subscription is required." });
+        return true;
+      }
+      await upsertPushSubscription(subscription.endpoint, user.username, subscription);
+      send(res, 200, { ok: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/push/unsubscribe" && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (!user) {
+        send(res, 401, { error: "Sign in first." });
+        return true;
+      }
+      const body = (await readJsonBody(req)) as { endpoint?: string };
+      if (body.endpoint) await deletePushSubscription(body.endpoint);
+      send(res, 200, { ok: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/cron/cash-reminder" && req.method === "GET") {
+      const cronSecret = process.env.CRON_SECRET?.trim() ?? "";
+      if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
+        send(res, 401, { error: "Invalid cron secret." });
+        return true;
+      }
+      if (!configureWebPush()) {
+        send(res, 503, { error: "Push notifications are not configured on the server yet. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (see .env.example)." });
+        return true;
+      }
+      const state = await readLedger();
+      const summary = cashWalletSummary(state.transactions, state.savingsStartingBalance?.asOfDate ?? null);
+      if (summary.unaccountedPaise <= 0) {
+        send(res, 200, { ok: true, skipped: true, reason: "nothing-unaccounted" });
+        return true;
+      }
+      const todayYmd = indiaDateString(new Date().toISOString());
+      if (hasLoggedCashSpendOn(state.transactions, todayYmd)) {
+        send(res, 200, { ok: true, skipped: true, reason: "cash-logged-today" });
+        return true;
+      }
+      const subscriptions = await listPushSubscriptions();
+      if (subscriptions.length === 0) {
+        send(res, 200, { ok: true, skipped: true, reason: "no-subscribers" });
+        return true;
+      }
+      const payload = JSON.stringify({
+        title: "Any cash spends today?",
+        body: `${displayPaise(summary.unaccountedPaise)} of withdrawn cash is still unaccounted.`,
+        url: "/savings?add=cash",
+      });
+      let sent = 0;
+      let removed = 0;
+      for (const row of subscriptions) {
+        try {
+          await webPush.sendNotification(row.subscription as webPush.PushSubscription, payload);
+          sent += 1;
+        } catch (error) {
+          const status = (error as { statusCode?: number })?.statusCode;
+          if (status === 404 || status === 410) {
+            await deletePushSubscription(row.endpoint).catch(() => undefined);
+            removed += 1;
+          } else {
+            process.stderr.write(`Push send failed: ${error instanceof Error ? error.message : error}\n`);
+          }
+        }
+      }
+      send(res, 200, { ok: true, sent, removed, unaccountedPaise: summary.unaccountedPaise });
       return true;
     }
 

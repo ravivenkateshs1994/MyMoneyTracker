@@ -102,3 +102,81 @@ export async function disableMfa(code: string): Promise<void> {
 export async function lockApp(): Promise<void> {
   await parse(await fetch("/api/logout", { method: "POST", credentials: "include" }));
 }
+
+export interface PushStatusResult {
+  supported: boolean;
+  subscribed: boolean;
+  permission: NotificationPermission | "unsupported";
+}
+
+function pushSupported(): boolean {
+  return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i += 1) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+async function pushRegistration(): Promise<ServiceWorkerRegistration> {
+  const existing = await navigator.serviceWorker.getRegistration("/sw.js");
+  if (existing) return existing;
+  return navigator.serviceWorker.register("/sw.js");
+}
+
+export async function pushStatus(): Promise<PushStatusResult> {
+  if (!pushSupported()) return { supported: false, subscribed: false, permission: "unsupported" };
+  const registration = await pushRegistration();
+  const subscription = await registration.pushManager.getSubscription();
+  return { supported: true, subscribed: subscription != null, permission: Notification.permission };
+}
+
+export async function subscribePush(): Promise<void> {
+  if (!pushSupported()) {
+    throw new Error("Push notifications are not supported in this browser. On iPhone, add MyMoneyTracker to your Home Screen first, then turn this on.");
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    throw new Error("Notification permission was not granted. Allow notifications for MyMoneyTracker in your browser settings, then try again.");
+  }
+  const { publicKey } = (await parse(
+    await fetch("/api/push/vapid-public-key", { credentials: "include" }),
+  )) as { publicKey: string };
+  const registration = await pushRegistration();
+  const existing = await registration.pushManager.getSubscription();
+  const subscription =
+    existing ??
+    (await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+    }));
+  await parse(
+    await fetch("/api/push/subscribe", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: subscription.toJSON() }),
+    }),
+  );
+}
+
+export async function unsubscribePush(): Promise<void> {
+  if (!pushSupported()) return;
+  const registration = await pushRegistration();
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription) return;
+  const endpoint = subscription.endpoint;
+  await parse(
+    await fetch("/api/push/unsubscribe", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    }),
+  ).catch(() => undefined);
+  await subscription.unsubscribe();
+}
