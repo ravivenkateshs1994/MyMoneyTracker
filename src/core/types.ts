@@ -479,6 +479,8 @@ export interface PersonalDeviceSettings {
   displayName?: string | null;
   /** Enables iPhone-style translucent liquid glass surfaces. */
   liquidGlassEnabled?: boolean;
+  /** Daily cash push reminder time in IST (HH:MM, 24-hour). Defaults to "20:00". */
+  cashReminderTime?: string;
 }
 
 /** Starting balance for the savings account as of a specific India date (YYYY-MM-DD). */

@@ -282,7 +282,7 @@ function HomeSkeleton() {
           <span className="skel skel-pill" style={{ width: 170, height: 34 }} />
           <div className="card">
             <SkLine w={100} h={16} style={{ marginBottom: 14 }} />
-            <div className="skel-inset"><SkLine w="56%" /><SkLine w={44} h={26} /></div>
+            <div className="skel-inset"><SkLine w="62%" /></div>
           </div>
         </div>
         <div className="skel-col">
@@ -300,22 +300,30 @@ function SavingsSkeleton() {
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">Every rupee in and out</p>
+          <p className="eyebrow">Bank account transactions</p>
           <h1>Savings Account</h1>
         </div>
         <SkMonthNav />
+      </div>
+      <div className="card savings-balance-card" style={{ marginBottom: 14 }}>
+        <div className="skel-row-between" style={{ marginBottom: 12 }}>
+          <SkLine w={140} h={16} />
+          <SkLine w={110} h={22} />
+        </div>
+        <SkLine w={160} h={11} style={{ marginBottom: 6 }} />
+        <SkLine w={96} h={16} />
       </div>
       <div className="skel-grid filters">
         <div className="skel-col">
           <span className="skel skel-search" />
           <SkPills widths={[44, 56, 96, 82, 74, 56, 62]} />
           <SkPills widths={[92, 52, 92, 56, 100]} />
-          <SkLine w="70%" h={13} />
         </div>
         <div className="skel-col">
+          <span className="skel skel-pill" style={{ width: "100%", height: 38, marginBottom: 8 }} />
           <SkDayGroup rows={3} />
           <SkDayGroup rows={4} />
-          <SkDayGroup rows={2} />
+          <SkLine w="64%" h={12} style={{ marginTop: 10 }} />
         </div>
       </div>
     </>
@@ -361,7 +369,7 @@ function CardsSkeleton() {
       <div className="card">
         <SkLine w="62%" h={12} />
         <div className="skel-tiles">
-          {[0, 1, 2, 3].map((i) => (
+          {[0, 1, 2].map((i) => (
             <div key={i} className="skel-tile">
               <SkLine w={80} h={10} />
               <SkLine w={100} h={18} />
@@ -382,41 +390,55 @@ function InsightsSkeleton() {
     <>
       <div className="page-head">
         <div>
-          <p className="eyebrow">Savings account breakdown</p>
+          <p className="eyebrow">Savings account pace, not just a score</p>
           <h1>Insights</h1>
         </div>
         <SkMonthNav />
       </div>
+      <div className="ins-kpis" style={{ marginBottom: 14 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="ins-kpi">
+            <SkLine w={68} h={10} />
+            <SkLine w={96} h={20} style={{ margin: "6px 0" }} />
+            <SkLine w={76} h={10} />
+          </div>
+        ))}
+      </div>
+      <div className="card ins-card ins-salary-card">
+        <div className="skel-row-between" style={{ marginBottom: 12 }}>
+          <div><SkLine w={140} h={16} style={{ marginBottom: 6 }} /><SkLine w={180} h={11} /></div>
+          <span className="skel skel-pill" style={{ width: 112, height: 24 }} />
+        </div>
+        <div className="ins-salary-stats">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="ins-salary-stat">
+              <SkLine w={80} h={10} />
+              <SkLine w={92} h={16} />
+            </div>
+          ))}
+        </div>
+        <SkLine w="100%" h={8} />
+      </div>
       <div className="skel-grid">
         <div className="skel-col">
-          <div className="skel-row-between" style={{ justifyContent: "flex-start", gap: 10 }}>
-            <div className="card skel-stat"><SkLine w={64} h={22} /><SkLine w={54} h={11} /></div>
-            <div className="card skel-stat"><SkLine w={64} h={22} /><SkLine w={54} h={11} /></div>
-          </div>
-          <SkLine w="82%" h={24} />
-          <SkLine w={190} h={13} />
           <div className="card skel-chart">
+            <SkLine w={120} h={16} style={{ marginBottom: 6 }} />
+            <SkLine w={200} h={11} style={{ marginBottom: 12 }} />
             <svg viewBox="0 0 320 140" preserveAspectRatio="none">
               <line x1="0" y1="42" x2="320" y2="42" className="skel-chart-budget" />
               <polyline className="skel-chart-line" points="0,130 40,122 80,112 120,104 160,86 200,72" />
               <line x1="200" y1="72" x2="320" y2="30" className="skel-chart-proj" />
             </svg>
           </div>
-          <div className="skel-row-between"><SkLine w={44} h={10} /><SkLine w={44} h={10} /><SkLine w={44} h={10} /></div>
         </div>
         <div className="skel-col">
           <div className="card">
-            <div className="skel-row-between" style={{ marginBottom: 16 }}><SkLine w={100} h={16} /><SkLine w={64} h={11} /></div>
-            <div className="skel-tiles two">
-              <div className="skel-tile"><SkLine w={60} h={11} /><SkLine w={96} h={18} /></div>
-              <div className="skel-tile"><SkLine w={60} h={11} /><SkLine w={96} h={18} /></div>
+            <SkLine w={120} h={16} style={{ marginBottom: 12 }} />
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
+              {Array.from({ length: 28 }, (_, i) => (
+                <span key={i} className="skel" style={{ height: 28, borderRadius: 8 }} />
+              ))}
             </div>
-            {[46, 58, 38, 52].map((w, i) => (
-              <div key={i} className="skel-row-between" style={{ marginTop: 12 }}>
-                <SkLine w={`${w}%`} h={13} />
-                <SkLine w={62} h={13} />
-              </div>
-            ))}
           </div>
         </div>
       </div>
@@ -3481,11 +3503,120 @@ function SettingsAccordion({
   );
 }
 
-function CashReminderToggle() {
+const WHEEL_HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const WHEEL_MINUTES = Array.from({ length: 60 }, (_, i) => i);
+const WHEEL_PERIODS = ["AM", "PM"] as const;
+const WHEEL_ITEM_H = 36;
+
+function parseHhmm(hhmm: string): { hour12: number; minute: number; period: "AM" | "PM" } {
+  const [rawH, rawM] = hhmm.split(":").map(Number);
+  const h24 = Number.isFinite(rawH) ? Math.min(23, Math.max(0, rawH)) : 20;
+  const minute = Number.isFinite(rawM) ? Math.min(59, Math.max(0, rawM)) : 0;
+  const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
+  const hour12 = h24 % 12 || 12;
+  return { hour12, minute, period };
+}
+
+function toHhmm(hour12: number, minute: number, period: "AM" | "PM"): string {
+  const base = hour12 % 12;
+  const h24 = period === "PM" ? base + 12 : base;
+  return `${String(h24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function formatReminderTime(hhmm: string): string {
+  const { hour12, minute, period } = parseHhmm(hhmm);
+  return `${hour12}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
+function WheelColumn<T extends string | number>({
+  items,
+  value,
+  label,
+  format = (item) => String(item),
+  onChange,
+}: {
+  items: readonly T[];
+  value: T;
+  label: string;
+  format?: (item: T) => string;
+  onChange: (next: T) => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const node = ref.current;
+    const idx = items.indexOf(value);
+    if (!node || idx < 0) return;
+    const target = idx * WHEEL_ITEM_H;
+    if (Math.abs(node.scrollTop - target) > 2) {
+      node.scrollTo({ top: target, behavior: "smooth" });
+    }
+  }, [items, value]);
+
+  const onScroll = () => {
+    if (timerRef.current != null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      const node = ref.current;
+      if (!node) return;
+      const idx = Math.max(0, Math.min(items.length - 1, Math.round(node.scrollTop / WHEEL_ITEM_H)));
+      const next = items[idx];
+      if (next !== value) onChange(next);
+    }, 90);
+  };
+
+  return (
+    <div className="ios-wheel-col" ref={ref} onScroll={onScroll} role="listbox" aria-label={label}>
+      <div className="ios-wheel-pad" aria-hidden="true" />
+      {items.map((item) => {
+        const active = item === value;
+        return (
+          <button
+            key={String(item)}
+            type="button"
+            role="option"
+            aria-selected={active}
+            className={`ios-wheel-item ${active ? "active" : ""}`}
+            onClick={() => onChange(item)}
+          >
+            {format(item)}
+          </button>
+        );
+      })}
+      <div className="ios-wheel-pad" aria-hidden="true" />
+    </div>
+  );
+}
+
+function IosTimeWheel({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const { hour12, minute, period } = parseHhmm(value);
+  return (
+    <div className="ios-wheel" aria-label="Reminder time in IST">
+      <div className="ios-wheel-band" aria-hidden="true" />
+      <WheelColumn items={WHEEL_HOURS} value={hour12} label="Hour" onChange={(h) => onChange(toHhmm(h, minute, period))} />
+      <span className="ios-wheel-colon" aria-hidden="true">:</span>
+      <WheelColumn
+        items={WHEEL_MINUTES}
+        value={minute}
+        label="Minute"
+        format={(m) => String(m).padStart(2, "0")}
+        onChange={(m) => onChange(toHhmm(hour12, m, period))}
+      />
+      <WheelColumn items={WHEEL_PERIODS} value={period} label="AM or PM" onChange={(p) => onChange(toHhmm(hour12, minute, p))} />
+    </div>
+  );
+}
+
+function CashReminderToggle({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
   const [enabled, setEnabled] = useState(false);
   const [supported, setSupported] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [editingTime, setEditingTime] = useState(false);
+  const [draftTime, setDraftTime] = useState("20:00");
+  const [savingTime, setSavingTime] = useState(false);
+  const reminderTime = session.state.settings.cashReminderTime ?? "20:00";
+  const timeLabel = formatReminderTime(reminderTime);
 
   useEffect(() => {
     pushStatus()
@@ -3499,11 +3630,12 @@ function CashReminderToggle() {
   const onToggle = async (checked: boolean) => {
     setBusy(true);
     setMessage("");
+    setEditingTime(false);
     try {
       if (checked) {
         await subscribePush();
         setEnabled(true);
-        setMessage("Daily cash reminder on — we'll nudge you at 8:00 PM when withdrawn cash is still unaccounted.");
+        setMessage(`Daily cash reminder on — we'll nudge you at ${timeLabel} IST when withdrawn cash is still unaccounted.`);
       } else {
         await unsubscribePush();
         setEnabled(false);
@@ -3516,14 +3648,35 @@ function CashReminderToggle() {
     }
   };
 
+  const onSaveTime = async () => {
+    setSavingTime(true);
+    setMessage("");
+    const previousTime = reminderTime;
+    try {
+      session.setCashReminderTime(draftTime);
+      refresh();
+      await session.persist();
+      if (session.lastSaveError) {
+        session.setCashReminderTime(previousTime);
+        refresh();
+        setMessage(session.lastSaveError);
+        return;
+      }
+      setEditingTime(false);
+      setMessage(`Reminder time saved (${formatReminderTime(draftTime)} IST).`);
+    } finally {
+      setSavingTime(false);
+    }
+  };
+
   return (
     <>
       <label className="settings-toggle">
         <div>
-          <strong>Daily cash reminder · 8:00 PM</strong>
+          <strong>Daily cash reminder · {timeLabel}</strong>
           <span>
             {supported
-              ? "Push notification at 8:00 PM IST when withdrawn cash is still unaccounted and no cash spend was logged today."
+              ? `Push notification at ${timeLabel} IST when withdrawn cash is still unaccounted and no cash spend was logged today.`
               : "Push notifications need a supported browser over HTTPS. On iPhone, add MyMoneyTracker to your Home Screen first, then turn this on."}
           </span>
         </div>
@@ -3534,6 +3687,47 @@ function CashReminderToggle() {
           onChange={(event) => void onToggle(event.target.checked)}
         />
       </label>
+      <div className="settings-field" style={{ marginTop: 10 }}>
+        <label>Reminder time (IST)</label>
+        {editingTime ? (
+          <>
+            <IosTimeWheel value={draftTime} onChange={setDraftTime} />
+            <div className="cash-time-actions">
+              <button type="button" className="btn-secondary" disabled={savingTime} onClick={() => void onSaveTime()}>
+                {savingTime ? "Saving…" : "Done"}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={savingTime}
+                onClick={() => {
+                  setDraftTime(reminderTime);
+                  setEditingTime(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="cash-time-row">
+            <span className="cash-time-current">{timeLabel} IST</span>
+            <button
+              type="button"
+              className="cash-time-link"
+              disabled={busy}
+              aria-expanded={false}
+              onClick={() => {
+                setDraftTime(reminderTime);
+                setEditingTime(true);
+                setMessage("");
+              }}
+            >
+              Update time
+            </button>
+          </div>
+        )}
+      </div>
       {message ? <p className="settings-msg">{message}</p> : null}
     </>
   );
@@ -3662,7 +3856,7 @@ function SettingsForm({
             }}
           />
         </label>
-        <CashReminderToggle />
+        <CashReminderToggle session={session} refresh={refresh} />
         <div className="settings-field">
           <label htmlFor="custom-category-input">Add custom category</label>
           <div className="settings-inline">

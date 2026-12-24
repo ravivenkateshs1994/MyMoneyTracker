@@ -449,6 +449,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       const state = await readLedger();
+      const force = url.searchParams.get("force") === "1";
+      const scheduled = state.settings.cashReminderTime ?? "20:00";
+      if (!force) {
+        const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+        const nowMinutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+        const [sh, sm] = scheduled.split(":").map(Number);
+        const targetMinutes = sh * 60 + sm;
+        const diff = Math.abs(nowMinutes - targetMinutes);
+        if (Math.min(diff, 1440 - diff) > 15) {
+          const nowIst = `${String(ist.getUTCHours()).padStart(2, "0")}:${String(ist.getUTCMinutes()).padStart(2, "0")}`;
+          send(res, 200, { ok: true, skipped: true, reason: "outside-scheduled-time", scheduled, nowIst });
+          return true;
+        }
+      }
       const summary = cashWalletSummary(state.transactions, state.savingsStartingBalance?.asOfDate ?? null);
       if (summary.unaccountedPaise <= 0) {
         send(res, 200, { ok: true, skipped: true, reason: "nothing-unaccounted" });

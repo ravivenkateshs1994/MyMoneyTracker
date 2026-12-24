@@ -1595,6 +1595,111 @@ input:focus, select:focus, textarea:focus {
   border-top: 1px solid var(--border);
 }
 
+/* iOS-style scroll-snap wheel time picker */
+.ios-wheel {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr 1fr;
+  align-items: center;
+  height: 108px;
+  max-width: 280px;
+  padding: 0 10px;
+  border-radius: 16px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+}
+.ios-wheel-band {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(12, 47, 69, 0.06);
+  pointer-events: none;
+}
+.ios-wheel-col {
+  position: relative;
+  z-index: 1;
+  height: 108px;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.ios-wheel-col::-webkit-scrollbar { display: none; }
+.ios-wheel-pad { height: 36px; }
+.ios-wheel-item {
+  width: 100%;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  scroll-snap-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  transition: color 0.14s ease, transform 0.14s ease;
+}
+.ios-wheel-item.active {
+  color: var(--navy);
+  font-weight: 800;
+  transform: scale(1.06);
+}
+.ios-wheel-colon {
+  position: relative;
+  z-index: 1;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--navy);
+  padding: 0 2px;
+}
+.cash-time-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cash-time-current {
+  font-weight: 800;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+.cash-time-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--peri);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  width: auto;
+  min-height: 0;
+}
+.cash-time-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cash-time-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  max-width: 280px;
+}
+.cash-time-actions .btn-secondary {
+  width: auto;
+  flex: 1;
+}
+
 .plan-row-left {
   display: inline-flex;
   align-items: center;

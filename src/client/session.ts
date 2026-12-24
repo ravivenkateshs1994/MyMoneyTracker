@@ -111,6 +111,12 @@ export class LedgerSession {
     this.state.settings.liquidGlassEnabled = enabled;
   }
 
+  setCashReminderTime(time: string): void {
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      this.state.settings.cashReminderTime = time;
+    }
+  }
+
   addCash(entry: ManualCashEntry): IngestionOutcome {
     return this.pipeline.ingestCash(entry);
   }

@@ -29,6 +29,7 @@ export function defaultSettings(): PersonalDeviceSettings {
     onboardingComplete: false,
     demoModeEnabled: false,
     salaryDay: 28,
+    cashReminderTime: "20:00",
   };
 }
 
@@ -80,6 +81,10 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
       ...base.settings,
       ...state.settings,
       salaryDay: normalizeSalaryDay(state.settings?.salaryDay),
+      cashReminderTime:
+        typeof state.settings?.cashReminderTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(state.settings.cashReminderTime)
+          ? state.settings.cashReminderTime
+          : "20:00",
       edition: state.settings?.edition === LEGACY_LEDGER_EDITION || !state.settings?.edition ? LEDGER_EDITION : state.settings.edition,
     },
   };
