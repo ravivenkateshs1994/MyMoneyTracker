@@ -663,6 +663,23 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
   );
 }
 
+const DARK_SURFACES = ".balance-card, .cc-face, .story-navy, .skel-balance, .skel-cc";
+const GLASS_LAYERS = ".topline, .mobile-nav, .fab, .toast";
+
+function glassTintFor(layer: HTMLElement): "dark" | "light" {
+  const rect = layer.getBoundingClientRect();
+  if (!rect.width || !rect.height) return "light";
+  const y = rect.top + rect.height / 2;
+  let darkHits = 0;
+  for (const fraction of [0.15, 0.5, 0.85]) {
+    const below = document
+      .elementsFromPoint(rect.left + rect.width * fraction, y)
+      .find((node) => !layer.contains(node) && !node.closest(GLASS_LAYERS));
+    if (below?.closest(DARK_SURFACES)) darkHits += 1;
+  }
+  return darkHits >= 2 ? "dark" : "light";
+}
+
 function Shell({ session, username, tick, refresh, onReload, onLock }: { session: LedgerSession; username: string | null; tick: number; refresh: () => void; onReload: () => Promise<void>; onLock: () => Promise<void> }) {
   const initial = routeFromPath(window.location.pathname);
   const [tab, setTab] = useState<Tab>(initial.tab);
@@ -686,6 +703,61 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
     if (liquidGlass) document.documentElement.dataset.glass = "true";
     else delete document.documentElement.dataset.glass;
   }, [liquidGlass]);
+
+  useEffect(() => {
+    if (!liquidGlass) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      document.querySelectorAll<HTMLElement>(".brandbar, .mobile-nav, .fab").forEach((layer) => {
+        const tint = glassTintFor(layer);
+        if (layer.dataset.glassTint !== tint) layer.dataset.glassTint = tint;
+      });
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    schedule();
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("scroll", schedule, { passive: true, capture: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+      document.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+      document.querySelectorAll<HTMLElement>("[data-glass-tint]").forEach((layer) => delete layer.dataset.glassTint);
+    };
+  }, [liquidGlass]);
+
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const tabs = tabsRef.current;
+    if (!tabs) return;
+    const measure = () => {
+      const active = tabs.querySelector<HTMLElement>(".tab.active");
+      if (!active) {
+        delete tabs.dataset.indicator;
+        return;
+      }
+      const tabsRect = tabs.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      tabs.style.setProperty("--tab-x", `${activeRect.left - tabsRect.left}px`);
+      tabs.style.setProperty("--tab-w", `${activeRect.width}px`);
+      if (!tabs.dataset.indicator) {
+        tabs.dataset.indicator = "init";
+        window.requestAnimationFrame(() => {
+          if (tabs.dataset.indicator) tabs.dataset.indicator = "true";
+        });
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(tabs);
+    tabs.querySelectorAll(".tab").forEach((item) => observer.observe(item));
+    return () => observer.disconnect();
+  }, [tab]);
 
   const navigate = (nextTab: Tab, nextPlanPage: PlanPage = "hub") => {
     setTab(nextTab);
@@ -753,7 +825,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
       <div className="topline">
         <nav className="brandbar" aria-label="Main navigation">
           <BrandMark />
-          <div className="tabs">
+          <div className="tabs" ref={tabsRef}>
             {navItems.map(([id, label, , icon]) => (
               <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => navigate(id, "hub")}>
                 {icon}
@@ -2867,7 +2939,7 @@ function SettingsForm({
         <label className="settings-toggle">
           <div>
             <strong>Liquid glass</strong>
-            <span>iPhone-style frosted translucent surfaces with subtle light refraction on cards, bars, and modals.</span>
+            <span>iOS-style clear glass on the navigation bars, floating buttons, and sheets. Content cards stay solid.</span>
           </div>
           <input
             type="checkbox"

@@ -8,7 +8,7 @@ async function api(path: string, init?: RequestInit): Promise<Response> {
 }
 
 export async function loadLedger(): Promise<PersonalLedgerState> {
-  const response = await api("/api/ledger");
+  const response = await api("/api/moneytracker");
   if (response.status === 401) throw new Error("Sign in to MoneyTracker first.");
   if (!response.ok) throw new Error("MoneyTracker could not be opened.");
   const parsed = normalizeLedger((await response.json()) as PersonalLedgerState);
@@ -29,7 +29,7 @@ export async function loadLedger(): Promise<PersonalLedgerState> {
 }
 
 export async function saveLedger(state: PersonalLedgerState): Promise<void> {
-  const response = await api("/api/ledger", {
+  const response = await api("/api/moneytracker", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(normalizeLedger(state)),

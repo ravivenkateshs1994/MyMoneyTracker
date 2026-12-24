@@ -58,7 +58,20 @@ button { cursor: pointer; }
   min-height: 100vh;
   padding: 92px 20px 40px;
 }
-.shell.plain { padding-top: 28px; }
+.shell.plain {
+  padding-top: 28px;
+}
+@media (min-width: 721px) {
+  .shell.plain {
+    max-width: 460px;
+    min-height: 100vh;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 40px 24px;
+  }
+}
 .shell { padding-bottom: 100px; }
 
 .topline {
@@ -1710,7 +1723,7 @@ input:focus, select:focus, textarea:focus {
 }
 .cc-face:hover { transform: translateY(-2px); box-shadow: 0 20px 36px -18px #0c2f45aa; }
 .cc-face:focus-visible { outline: 3px solid #0b8a9566; outline-offset: 2px; }
-.cc-item.open .cc-face { border-radius: 20px 20px 0 0; transform: none; }
+.cc-item.open .cc-face { transform: none; }
 .cc-theme-0 { background: linear-gradient(135deg, #0c2f45 0%, #0b8a95 100%); }
 .cc-theme-1 { background: linear-gradient(135deg, #5a2414 0%, #c2643c 100%); }
 .cc-theme-2 { background: linear-gradient(135deg, #0f3d2e 0%, #2e8b66 100%); }
@@ -2624,93 +2637,330 @@ input:focus, select:focus, textarea:focus {
   }
 }
 
-/* Optional iPhone-style Liquid Glass mode (Settings -> General -> Liquid glass) */
+/* Optional iOS 26 Liquid Glass mode (Settings -> General -> Liquid glass).
+   Glass is reserved for floating controls; content cards and list rows stay solid. */
+html[data-glass="true"] {
+  --glass-fill: rgba(255, 255, 255, 0.12);
+  --glass-fill-dark: rgba(25, 25, 30, 0.25);
+  --glass-filter: blur(18px) saturate(190%);
+  --glass-rim: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(255, 255, 255, 0.4) 18%,
+    rgba(255, 255, 255, 0.08) 45%,
+    rgba(255, 255, 255, 0.04) 70%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+  --glass-highlight: inset 0 1px 0.5px rgba(255, 255, 255, 0.65);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  --glass-ink: var(--navy);
+  --glass-ink-soft: rgba(12, 47, 69, 0.68);
+  --glass-active: rgba(255, 255, 255, 0.55);
+  --glass-active-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.9), 0 2px 10px rgba(12, 47, 69, 0.1);
+  --glass-accent: var(--brand-strong);
+  --glass-hover: rgba(255, 255, 255, 0.28);
+  --glass-kbd: rgba(12, 47, 69, 0.08);
+  --glass-scrim: rgba(231, 241, 245, 0.55);
+  --glass-handle: rgba(12, 47, 69, 0.22);
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring-soft: cubic-bezier(0.22, 1.25, 0.36, 1);
+}
 html[data-glass="true"],
 html[data-glass="true"] body,
 html[data-glass="true"] #root {
   background:
-    radial-gradient(1100px 560px at 88% -8%, rgba(11, 138, 149, 0.22) 0%, transparent 56%),
-    radial-gradient(920px 520px at -8% 8%, rgba(255, 138, 107, 0.22) 0%, transparent 54%),
-    radial-gradient(800px 480px at 50% 100%, rgba(11, 138, 149, 0.14) 0%, transparent 60%),
+    radial-gradient(1100px 560px at 88% -8%, rgba(11, 138, 149, 0.26) 0%, transparent 56%),
+    radial-gradient(920px 520px at -8% 8%, rgba(255, 138, 107, 0.26) 0%, transparent 54%),
+    radial-gradient(800px 480px at 50% 100%, rgba(11, 138, 149, 0.16) 0%, transparent 60%),
     linear-gradient(180deg, #eef6f8, #e3eff3);
   background-attachment: fixed;
 }
-html[data-glass="true"] .brandbar,
-html[data-glass="true"] .mobile-nav {
-  background: rgba(12, 47, 69, 0.72);
-  -webkit-backdrop-filter: blur(24px) saturate(185%);
-  backdrop-filter: blur(24px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+
+/* Glass material */
+html[data-glass="true"] :is(.brandbar, .mobile-nav, .fab, .toast, .segmented, .mobile-wrap-btn),
+html[data-glass="true"] .story-card :is(.story-close, .story-arrow, .story-nav-btn:not(.primary-story)) {
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 0;
+  border-radius: 9999px;
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+}
+html[data-glass="true"] :is(.brandbar, .segmented, .mobile-wrap-btn, .story-close, .story-arrow, .story-nav-btn) {
+  position: relative;
+}
+/* Specular rim: a 1px directional gradient border, brightest at the top-left */
+html[data-glass="true"] :is(
+  .brandbar,
+  .mobile-nav,
+  .fab,
+  .toast,
+  .segmented,
+  .mobile-wrap-btn,
+  .story-close,
+  .story-arrow,
+  .story-nav-btn:not(.primary-story)
+)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--glass-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* A light scrim keeps dark text legible on the near-clear panel even over the navy balance card */
+html[data-glass="true"] .sheet {
+  background: var(--glass-scrim);
+}
+/* Sheets scroll, so their rim comes from inset light instead of a pseudo-element */
+html[data-glass="true"] .sheet .panel:not(.story-card) {
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 28px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 12px 32px -12px rgba(12, 47, 69, 0.42);
+    var(--glass-highlight),
+    inset 1px 0 0.5px rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.08),
+    var(--glass-shadow);
+  animation: glass-sheet-in 0.5s var(--spring-soft);
 }
-html[data-glass="true"] .card,
-html[data-glass="true"] .settings-nav,
-html[data-glass="true"] .payments-grid .col-filters {
-  background: rgba(255, 255, 255, 0.62);
-  -webkit-backdrop-filter: blur(20px) saturate(175%);
-  backdrop-filter: blur(20px) saturate(175%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.88),
-    0 10px 28px -18px rgba(12, 47, 69, 0.22);
+html[data-glass="true"] .sheet .panel:not(.story-card) .handle {
+  background: var(--glass-handle);
 }
-html[data-glass="true"] .sheet .panel {
-  background: rgba(250, 253, 254, 0.78);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 24px 48px -16px rgba(12, 47, 69, 0.32);
+@keyframes glass-sheet-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: none; }
 }
-html[data-glass="true"] .balance-card {
-  background: linear-gradient(135deg, rgba(12, 47, 69, 0.88), rgba(11, 102, 118, 0.82));
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 18px 36px -18px rgba(12, 47, 69, 0.45);
+
+/* Top toolbar */
+html[data-glass="true"] .brandbar {
+  color: var(--glass-ink);
 }
-html[data-glass="true"] .balance-chip {
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+html[data-glass="true"] .brand-name span {
+  color: var(--glass-ink-soft);
 }
-html[data-glass="true"] .pill,
-html[data-glass="true"] .chip,
-html[data-glass="true"] .iconbtn,
-html[data-glass="true"] .eyebrow,
-html[data-glass="true"] .ghost-btn {
-  background: rgba(255, 255, 255, 0.58);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
-  border-color: rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+html[data-glass="true"] .tab {
+  color: var(--glass-ink-soft);
 }
-html[data-glass="true"] .pill.active,
-html[data-glass="true"] .chip.active {
-  background: rgba(12, 47, 69, 0.86);
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+html[data-glass="true"] .tab:hover {
+  color: var(--glass-ink);
+  background: var(--glass-hover);
 }
-html[data-glass="true"] .fab,
+html[data-glass="true"] .tab.active {
+  background: var(--glass-active);
+  color: var(--glass-accent);
+  box-shadow: var(--glass-active-shadow);
+  animation: glass-settle 0.5s var(--spring);
+}
+html[data-glass="true"] .mobile-wrap-btn {
+  color: var(--glass-ink);
+}
+
+/* Bottom tab bar with a sliding capsule indicator */
+html[data-glass="true"] .mobile-nav button {
+  position: relative;
+  z-index: 1;
+  color: var(--glass-ink-soft);
+}
+html[data-glass="true"] .mobile-nav button.active {
+  background: var(--glass-active);
+  color: var(--glass-accent);
+  box-shadow: var(--glass-active-shadow);
+}
+
+/* Segmented pill */
+html[data-glass="true"] .segmented {
+  gap: 4px;
+  padding: 4px;
+}
+html[data-glass="true"] .segmented button {
+  position: relative;
+  z-index: 1;
+  color: var(--glass-ink-soft);
+}
+html[data-glass="true"] .segmented button.active {
+  background: var(--glass-active);
+  color: var(--glass-ink);
+  box-shadow: var(--glass-active-shadow);
+}
+
+@supports selector(:has(*)) {
+  html[data-glass="true"] .mobile-nav::after,
+  html[data-glass="true"] .segmented::after {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    border-radius: 9999px;
+    background: var(--glass-active);
+    box-shadow: var(--glass-active-shadow);
+    transition: transform 0.55s var(--spring-soft), opacity 0.2s ease;
+    pointer-events: none;
+  }
+  html[data-glass="true"] .mobile-nav::after {
+    top: 6px;
+    bottom: 6px;
+    left: 6px;
+    width: calc((100% - 12px) / 5);
+  }
+  html[data-glass="true"] .mobile-nav button.active,
+  html[data-glass="true"] .segmented button.active {
+    background: transparent;
+    box-shadow: none;
+  }
+  html[data-glass="true"] .mobile-nav:not(:has(> button.active))::after,
+  html[data-glass="true"] .segmented:not(:has(> button.active))::after {
+    opacity: 0;
+  }
+  html[data-glass="true"] .mobile-nav:has(> button:nth-child(2).active)::after { transform: translateX(100%); }
+  html[data-glass="true"] .mobile-nav:has(> button:nth-child(3).active)::after { transform: translateX(200%); }
+  html[data-glass="true"] .mobile-nav:has(> button:nth-child(4).active)::after { transform: translateX(300%); }
+  html[data-glass="true"] .mobile-nav:has(> button:nth-child(5).active)::after { transform: translateX(400%); }
+
+  html[data-glass="true"] .segmented::after {
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 16px) / 3);
+  }
+  html[data-glass="true"] .segmented:has(> button:nth-child(2).active)::after { transform: translateX(calc(100% + 4px)); }
+  html[data-glass="true"] .segmented:has(> button:nth-child(3).active)::after { transform: translateX(calc(200% + 8px)); }
+}
+
+/* Desktop tabs vary in width, so the app measures the active tab into --tab-x / --tab-w */
+html[data-glass="true"] .tabs[data-indicator] {
+  position: relative;
+}
+html[data-glass="true"] .tabs[data-indicator]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  width: var(--tab-w);
+  transform: translateX(var(--tab-x));
+  border-radius: 9999px;
+  background: var(--glass-active);
+  box-shadow: var(--glass-active-shadow);
+  pointer-events: none;
+}
+html[data-glass="true"] .tabs[data-indicator="true"]::after {
+  transition: transform 0.55s var(--spring-soft), width 0.55s var(--spring-soft), background-color 0.35s ease;
+}
+html[data-glass="true"] .tabs[data-indicator] .tab {
+  position: relative;
+  z-index: 1;
+}
+html[data-glass="true"] .tabs[data-indicator] .tab.active {
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+
+/* Adaptive tint: the app flags a bar as dark when it floats over dark content (balance card, card faces) */
+html[data-glass="true"] [data-glass-tint="dark"] {
+  --glass-fill: var(--glass-fill-dark);
+  --glass-ink: #f2f8fa;
+  --glass-ink-soft: rgba(242, 248, 250, 0.74);
+  --glass-accent: #7fe0e6;
+  --glass-active: rgba(255, 255, 255, 0.18);
+  --glass-active-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.45), 0 2px 10px rgba(0, 0, 0, 0.2);
+  --glass-hover: rgba(255, 255, 255, 0.12);
+  --glass-kbd: rgba(255, 255, 255, 0.14);
+}
+html[data-glass="true"] :is(.brandbar, .mobile-nav) {
+  transition: background-color 0.35s ease, color 0.35s ease;
+}
+
+/* Floating action button and toast */
+html[data-glass="true"] .fab {
+  color: var(--glass-accent);
+}
+html[data-glass="true"] .fab:hover {
+  box-shadow: var(--glass-highlight), 0 12px 36px rgba(0, 0, 0, 0.16);
+}
+html[data-glass="true"] .fab .kbd {
+  background: var(--glass-kbd);
+  color: var(--glass-ink-soft);
+}
+/* The toast floats over any content, including the navy balance card, so it uses the dark HUD tint */
 html[data-glass="true"] .toast {
-  background: rgba(11, 138, 149, 0.82);
-  -webkit-backdrop-filter: blur(20px) saturate(185%);
-  backdrop-filter: blur(20px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.42),
-    0 12px 28px -8px rgba(12, 47, 69, 0.42);
+  background: var(--glass-fill-dark);
+  -webkit-backdrop-filter: var(--glass-filter) brightness(0.5);
+  backdrop-filter: var(--glass-filter) brightness(0.5);
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
-html[data-glass="true"] .demo-banner {
-  background: rgba(253, 236, 232, 0.72);
-  -webkit-backdrop-filter: blur(16px) saturate(170%);
-  backdrop-filter: blur(16px) saturate(170%);
-  border-color: rgba(255, 255, 255, 0.75);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+/* Weekly wrap controls float over vivid story art; dark glass on the navy slide */
+html[data-glass="true"] .story-card.story-navy :is(.story-close, .story-arrow, .story-nav-btn:not(.primary-story)) {
+  background: var(--glass-fill-dark);
 }
+
+/* Tactile motion */
+html[data-glass="true"] :is(
+  .tab,
+  .mobile-nav button,
+  .segmented button,
+  .fab,
+  .mobile-wrap-btn,
+  .story-close,
+  .story-arrow,
+  .story-nav-btn
+) {
+  transition:
+    transform 0.45s var(--spring),
+    background-color 0.25s ease,
+    color 0.2s ease,
+    box-shadow 0.25s ease,
+    filter 0.25s ease;
+}
+html[data-glass="true"] :is(
+  .tab,
+  .mobile-nav button,
+  .segmented button,
+  .fab,
+  .mobile-wrap-btn,
+  .story-close,
+  .story-arrow,
+  .story-nav-btn
+):active:not(:disabled) {
+  transform: scale(0.96);
+  filter: brightness(1.12) saturate(1.1);
+  transition-duration: 0.12s;
+}
+html[data-glass="true"] .toast {
+  animation: glass-toast-in 0.5s var(--spring-soft);
+}
+@keyframes glass-settle {
+  from { transform: scale(0.9); filter: brightness(1.15); }
+  to { transform: scale(1); filter: none; }
+}
+@keyframes glass-toast-in {
+  from { opacity: 0; transform: translate(-50%, 14px) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-glass="true"] :is(.brandbar, .mobile-nav, .fab, .toast, .segmented, .mobile-wrap-btn),
+  html[data-glass="true"] .sheet .panel:not(.story-card) {
+    background: rgba(250, 253, 254, 0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-glass="true"] *,
+  html[data-glass="true"] *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+

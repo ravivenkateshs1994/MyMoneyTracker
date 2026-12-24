@@ -233,7 +233,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    if (url.pathname === "/api/ledger" && req.method === "GET") {
+    if (url.pathname === "/api/moneytracker" && req.method === "GET") {
       if (!verifySessionToken(cookieToken(req))) {
         send(res, 401, { error: "Sign in first." });
         return true;
@@ -242,7 +242,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    if (url.pathname === "/api/ledger" && req.method === "PUT") {
+    if (url.pathname === "/api/moneytracker" && req.method === "PUT") {
       if (!verifySessionToken(cookieToken(req))) {
         send(res, 401, { error: "Sign in first." });
         return true;
