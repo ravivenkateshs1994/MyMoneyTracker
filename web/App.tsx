@@ -3954,7 +3954,7 @@ function MfaSettingsCard() {
 }
 
 function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () => void }) {
-  const wrap = weeklyWrap(session.visibleTransactions(), nowIso());
+  const wrap = weeklyWrap(savingsViewTransactions(session.visibleTransactions()), nowIso());
   const [step, setStep] = useState(0);
   const deltaPaise = wrap.spentPaise - wrap.previousSpentPaise;
   const deltaPct = wrap.previousSpentPaise > 0 ? Math.round((Math.abs(deltaPaise) / wrap.previousSpentPaise) * 100) : null;
