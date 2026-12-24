@@ -2,8 +2,12 @@ import { CategoryCatalog, CategoryID } from "./category";
 import {
   addDays,
   addMonths,
+  addSalaryCycles,
   dayDistance,
+  formatYmdLabel,
+  indiaDateString,
   monthsUntil,
+  salaryCycleContaining,
   salaryCycleContains,
   yearMonthContaining,
   yearMonthContains,
@@ -510,4 +514,132 @@ function formatMilli(milli: number): string {
   const sign = milli < 0 ? "-" : "";
   const magnitude = Math.abs(milli);
   return sign + String(Math.trunc(magnitude / 10)) + "." + String(magnitude % 10) + "%";
+}
+
+export interface SalaryCycleSummary {
+  startDate: string;
+  endDate: string;
+  label: string;
+  autoDetected: boolean;
+  salaryPaise: number;
+  spentPaise: number;
+  savedPaise: number;
+  excessFromPrevPaise: number;
+  spentPct: number;
+}
+
+const SALARY_HINT_RE = /\b(salary|payroll|sal\b|wages|stipend)\b/i;
+
+function isSalaryCandidate(txn: Transaction): boolean {
+  return affectsTotals(txn) && (txn.flags.countsAsIncome || txn.transactionType === "Income") && txn.amountPaise > 0;
+}
+
+function prevYmd(ymd: string): string {
+  const ms = Date.parse(`${ymd}T00:00:00+05:30`);
+  if (!Number.isFinite(ms)) return ymd;
+  return indiaDateString(new Date(ms - 86_400_000).toISOString());
+}
+
+function shortRangeLabel(startDate: string, endDate: string): string {
+  const a = formatYmdLabel(startDate);
+  const b = formatYmdLabel(endDate);
+  const aParts = a.split(" ");
+  const bParts = b.split(" ");
+  if (aParts.length === 3 && bParts.length === 3 && aParts[2] === bParts[2]) {
+    return `${aParts[0]} ${aParts[1]} – ${bParts[0]} ${bParts[1]}`;
+  }
+  return `${a} – ${b}`;
+}
+
+/** Auto-detects the latest salary/income credit India date (YYYY-MM-DD) on or before `asOfIso`. */
+export function detectLatestSalaryDate(transactions: Transaction[], asOfIso: string): string | null {
+  const today = indiaDateString(asOfIso);
+  const incomes = transactions.filter((txn) => isSalaryCandidate(txn) && indiaDateString(txn.transactionDate) <= today);
+  if (incomes.length === 0) return null;
+  const hinted = incomes.filter((txn) => SALARY_HINT_RE.test(`${txn.merchant} ${txn.notes ?? ""} ${txn.subcategory ?? ""}`));
+  const pool = hinted.length > 0 ? hinted : incomes;
+  let latest = "";
+  for (const txn of pool) {
+    const d = indiaDateString(txn.transactionDate);
+    if (d > latest) latest = d;
+  }
+  return latest || null;
+}
+
+/**
+ * Builds recent salary-cycle summaries (newest first). Uses auto-detected salary
+ * credit dates when available, falling back to `fallbackSalaryDay` (1–28).
+ */
+export function buildSalaryCycleHistory(
+  transactions: Transaction[],
+  asOfIso: string,
+  fallbackSalaryDay = 28,
+  count = 4,
+): SalaryCycleSummary[] {
+  const today = indiaDateString(asOfIso);
+  const incomes = transactions.filter((txn) => isSalaryCandidate(txn) && indiaDateString(txn.transactionDate) <= today);
+  const hinted = incomes.filter((txn) => SALARY_HINT_RE.test(`${txn.merchant} ${txn.notes ?? ""} ${txn.subcategory ?? ""}`));
+  const salaryPool = hinted.length > 0 ? hinted : incomes;
+
+  // Pick one salary credit date per calendar month (the latest one in that month).
+  const byMonth = new Map<string, string>();
+  for (const txn of salaryPool) {
+    const ymd = indiaDateString(txn.transactionDate);
+    const ym = ymd.slice(0, 7);
+    const prev = byMonth.get(ym);
+    if (!prev || ymd > prev) byMonth.set(ym, ymd);
+  }
+  const detectedStarts = Array.from(byMonth.values()).sort((a, b) => b.localeCompare(a));
+
+  const periods: Array<{ startDate: string; endDate: string; autoDetected: boolean }> = [];
+  if (detectedStarts.length > 0) {
+    for (let i = 0; i < Math.min(detectedStarts.length, count); i += 1) {
+      const startDate = detectedStarts[i];
+      const endDate = i === 0 ? today : prevYmd(detectedStarts[i - 1]);
+      periods.push({ startDate, endDate, autoDetected: true });
+    }
+  } else {
+    const current = salaryCycleContaining(asOfIso, fallbackSalaryDay);
+    for (let i = 0; i < count; i += 1) {
+      const cycle = i === 0 ? current : addSalaryCycles(current, -i, fallbackSalaryDay);
+      if (!cycle) break;
+      periods.push({
+        startDate: cycle.startDate,
+        endDate: i === 0 && today < cycle.endDate ? today : cycle.endDate,
+        autoDetected: false,
+      });
+    }
+  }
+
+  return periods.map(({ startDate, endDate, autoDetected }) => {
+    const inPeriod = transactions.filter((txn) => {
+      if (!affectsTotals(txn)) return false;
+      const d = indiaDateString(txn.transactionDate);
+      return d >= startDate && d <= endDate;
+    });
+    const salaryPaise = inPeriod
+      .filter((txn) => txn.flags.countsAsIncome || txn.transactionType === "Income")
+      .reduce((total, txn) => saturatingAdd(total, Math.abs(txn.amountPaise)), 0);
+    const grossSpent = inPeriod
+      .filter((txn) => txn.flags.countsAsConsumptionExpense || txn.flags.countsAsInvestment)
+      .reduce((total, txn) => saturatingAdd(total, Math.abs(txn.amountPaise)), 0);
+    const refunds = inPeriod
+      .filter((txn) => txn.flags.reducesConsumptionExpense)
+      .reduce((total, txn) => saturatingAdd(total, Math.abs(txn.amountPaise)), 0);
+    const spentPaise = Math.max(0, grossSpent - refunds);
+    const savedPaise = Math.max(0, salaryPaise - spentPaise);
+    const excessFromPrevPaise = Math.max(0, spentPaise - salaryPaise);
+    const spentPct = salaryPaise > 0 ? Math.round((spentPaise * 100) / salaryPaise) : 0;
+    return {
+      startDate,
+      endDate,
+      label: shortRangeLabel(startDate, endDate),
+      autoDetected,
+      salaryPaise,
+      spentPaise,
+      savedPaise,
+      excessFromPrevPaise,
+      spentPct,
+    };
+  });
 }

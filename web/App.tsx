@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
+import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaDateString, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
 import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
-import { budgetProgress, categoryTotals, summarizeMonth } from "../src/core/planning";
+import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, categoryTotals, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
 import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
@@ -15,10 +15,12 @@ import { commitStatementFile, detectCardStatementInfo, previewStatementFile, typ
 import type { StatementPreview } from "../src/core/types";
 import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
+import { LIQUID_GLASS_PREF_KEY } from "../src/client/storage";
 import { colorForCategory } from "../src/client/theme";
-import { disableMfa, enableMfa, localStatus, lockApp, loginUser, registerUser, startMfaSetup, verifyMfaLogin } from "./api";
+import { disableMfa, enableMfa, localStatus, lockApp, loginUser, registerUser, startMfaSetup, verifyMfaLogin, type MfaSetupResult } from "./api";
 import {
   ArrowDownLeftIcon,
+  ArrowUpRightIcon,
   CalendarIcon,
   CardIcon,
   CategoryIcon,
@@ -45,10 +47,10 @@ import {
 } from "./icons";
 
 type Tab = "home" | "payments" | "cards" | "insights" | "plan";
-type PlanPage = "hub" | "budget" | "income" | "import" | "settings";
+type PlanPage = "hub" | "budget" | "import" | "settings";
 type PayFilter = "all" | "spent" | "received";
 
-const PLAN_SUBPAGES = new Set<PlanPage>(["budget", "income", "import", "settings"]);
+const PLAN_SUBPAGES = new Set<PlanPage>(["budget", "import", "settings"]);
 
 function routeFromPath(pathname: string): { tab: Tab; planPage: PlanPage } {
   const parts = pathname.replace(/^\/+|\/+$/g, "").toLowerCase().split("/").filter(Boolean);
@@ -461,11 +463,11 @@ function PlanSkeleton({ page }: { page: PlanPage }) {
   return (
     <>
       <div className="skel-desktop-only">
-        <p className="eyebrow">Budgets, income, and backups</p>
+        <p className="eyebrow">Budgets and backups</p>
         <h1>Manage</h1>
         <div className="skel-manage-layout">
           <div className="skel-manage-nav">
-            {[90, 120, 130, 170].map((w, i) => (
+            {[90, 120, 130].map((w, i) => (
               <React.Fragment key={i}>
                 <div className={`skel-manage-nav-item ${i === 0 && isSettings ? "active" : ""}`}>
                   <span className="skel skel-avatar" style={{ width: 28, height: 28, borderRadius: 8 }} />
@@ -494,10 +496,10 @@ function PlanSkeleton({ page }: { page: PlanPage }) {
       <div className="skel-mobile-only">
         {page === "hub" ? (
           <>
-            <p className="eyebrow">Budgets, income, and backups</p>
+            <p className="eyebrow">Budgets and backups</p>
             <h1>Manage</h1>
             <div className="skel-tile-list">
-              {[90, 120, 130, 170].map((w, i) => (
+              {[90, 120, 130].map((w, i) => (
                 <div key={i} className="card skel-tile">
                   <div className="skel-row-between">
                     <span className="skel skel-avatar" style={{ width: 32, height: 32, borderRadius: 10 }} />
@@ -677,7 +679,6 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
 
 function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () => Promise<void> }) {
   const [budget, setBudget] = useState("60000");
-  const [income, setIncome] = useState("");
   return (
     <Gate>
       <h1>See where the month is headed.</h1>
@@ -685,18 +686,11 @@ function Onboarding({ session, onDone }: { session: LedgerSession; onDone: () =>
       <Field label="Monthly budget (₹)">
         <input value={budget} onChange={(event) => setBudget(event.target.value)} placeholder="60000" />
       </Field>
-      <Field label="Monthly income (₹, optional)">
-        <input value={income} onChange={(event) => setIncome(event.target.value)} placeholder="Optional" />
-      </Field>
       <button className="primary" onClick={async () => {
         const budgetPaise = parsePaise(budget);
         const month = yearMonthContaining(nowIso());
         if (budgetPaise && budgetPaise > 0) {
           session.state.budgets = [{ month, currencyCode: "INR", overallLimitPaise: budgetPaise, categories: [] }];
-        }
-        const incomePaise = income.trim() ? parsePaise(income) : null;
-        if (incomePaise && incomePaise > 0) {
-          session.state.incomeSources = [{ id: newGoalId(), name: "Income", monthlyPaise: incomePaise }];
         }
         await session.persist();
         await onDone();
@@ -731,6 +725,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   const [toast, setToast] = useState<string | null>(null);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [drill, setDrill] = useState<PaymentsDrill | null>(null);
   void tick;
 
   useEffect(() => {
@@ -744,6 +739,11 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   useEffect(() => {
     if (liquidGlass) document.documentElement.dataset.glass = "true";
     else delete document.documentElement.dataset.glass;
+    try {
+      localStorage.setItem(LIQUID_GLASS_PREF_KEY, liquidGlass ? "1" : "0");
+    } catch {
+      // Storage unavailable; the in-memory setting still applies for this session.
+    }
   }, [liquidGlass]);
 
   useEffect(() => {
@@ -802,6 +802,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   }, [tab]);
 
   const navigate = (nextTab: Tab, nextPlanPage: PlanPage = "hub") => {
+    setDrill(null);
     setTab(nextTab);
     setPlanPage(nextPlanPage);
     const nextPath = pathForRoute(nextTab, nextPlanPage);
@@ -919,11 +920,13 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
         ) : null}
         {tab === "payments" ? (
           <PaymentsScreen
+            key={drill ? JSON.stringify(drill) : "all"}
             session={session}
             refresh={refresh}
             onNotify={notify}
             onAdd={() => setAdding(true)}
             searchFocusTick={searchFocusTick}
+            drill={drill}
           />
         ) : null}
         {tab === "cards" ? <CardsScreen session={session} refresh={refresh} /> : null}
@@ -1188,27 +1191,47 @@ function defaultStartingDate(): string {
 function SavingsBalanceCard({ session }: { session: LedgerSession }) {
   const bal = session.savingsBalanceAvailable();
   if (!bal) return null;
+  const parts = indiaParts(nowIso());
+  const monthStartDate = `${parts.year}-${String(parts.month).padStart(2, "0")}-01`;
+  const preMonthFlow = bal.asOfDate < monthStartDate
+    ? session.savingsTransactions()
+      .filter((txn) => {
+        if (!affectsTotals(txn)) return false;
+        const d = indiaDateString(txn.transactionDate);
+        return d >= bal.asOfDate && d < monthStartDate;
+      })
+      .reduce((sum, txn) => sum + txn.flags.householdCashFlowPaise, 0)
+    : 0;
+  const monthStartPaise = bal.startingBalancePaise + preMonthFlow;
   return (
     <div className="card savings-balance-card">
       <div className="split">
         <h2>SB balance available</h2>
         <strong className="sb-available-amt">{displayPaise(bal.availablePaise)}</strong>
       </div>
-      <div className="grid savings-balance-stats">
-        <div><p>Starting balance ({formatYmdLabel(bal.asOfDate)})</p><strong>{displayPaise(bal.startingBalancePaise)}</strong></div>
-        <div><p>Net movement since</p><strong>{bal.movementPaise >= 0 ? "+" : ""}{displayPaise(bal.movementPaise)}</strong></div>
+      <div className="savings-balance-stats">
+        <div><p>Starting balance ({formatYmdLabel(monthStartDate)})</p><strong>{displayPaise(monthStartPaise)}</strong></div>
       </div>
     </div>
   );
 }
 
-function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: { session: LedgerSession; refresh: () => void; onNotify: (msg: string) => void; onAdd: () => void; searchFocusTick: number }) {
-  const [offset, setOffset] = useState(0);
+function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, drill = null }: { session: LedgerSession; refresh: () => void; onNotify: (msg: string) => void; onAdd: () => void; searchFocusTick: number; drill?: PaymentsDrill | null }) {
+  const [offset, setOffsetState] = useState(drill?.offset ?? 0);
   const [query, setQuery] = useState("");
   const [chip, setChip] = useState("All");
+  const [payFilter, setPayFilter] = useState<PayFilter>("all");
   const [method, setMethod] = useState<string>("All");
+  const [categoryFilter, setCategoryFilter] = useState<{ id: string; name: string } | null>(
+    drill?.categoryID ? { id: drill.categoryID, name: drill.categoryName ?? drill.categoryID } : null,
+  );
+  const [dayFilter, setDayFilter] = useState<number | null>(drill?.day ?? null);
   const [openId, setOpenId] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const setOffset = (value: number) => {
+    setOffsetState(value);
+    setDayFilter(null);
+  };
 
   useEffect(() => {
     if (searchFocusTick > 0) searchRef.current?.focus();
@@ -1229,11 +1252,23 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
       return name.toLowerCase().includes(chip.toLowerCase()) || txn.categoryID === chip.toLowerCase();
     })
     .filter((txn) => method === "All" || (method.startsWith("card:") ? txn.cardLast4 === method.slice(5) : txn.paymentMethod === method))
+    .filter((txn) => payFilter === "all" || paymentKind(txn) === payFilter)
+    .filter((txn) => !categoryFilter || txn.categoryID === categoryFilter.id)
+    .filter((txn) => dayFilter == null || indiaParts(txn.transactionDate).day === dayFilter)
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
-  const totalSpent = rows.filter((txn) => txn.flags.countsAsConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
+  const spentTotal = rows.filter((txn) => paymentKind(txn) === "spent").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
+  const receivedTotal = rows.filter((txn) => paymentKind(txn) === "received").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
   const groups = groupByDay(rows);
   const open = session.visibleTransactions().find((txn) => txn.id === openId) ?? null;
-  const hasFilters = Boolean(query.trim()) || chip !== "All" || method !== "All";
+  const hasFilters = Boolean(query.trim()) || chip !== "All" || payFilter !== "all" || method !== "All" || categoryFilter != null || dayFilter != null;
+  const clearFilters = () => {
+    setQuery("");
+    setChip("All");
+    setPayFilter("all");
+    setMethod("All");
+    setCategoryFilter(null);
+    setDayFilter(null);
+  };
   return (
     <>
       <p className="eyebrow">Bank account transactions</p>
@@ -1258,12 +1293,37 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
           </button>
         ) : null}
       </div>
+      <div className="segmented pay-direction" role="group" aria-label="Show spent, received, or all payments">
+        {([["all", "All"], ["spent", "Spent"], ["received", "Received"]] as Array<[PayFilter, string]>).map(([item, label]) => (
+          <button key={item} type="button" className={payFilter === item ? "active" : ""} aria-pressed={payFilter === item} onClick={() => setPayFilter(item)}>{label}</button>
+        ))}
+      </div>
       <div className="wrap">{chips.map((item) => <button key={item} className={`pill ${chip === item ? "active" : ""}`} onClick={() => setChip(item)}>{item}</button>)}</div>
       <div className="wrap" style={{ marginTop: 6 }}>{methodChips.map((item) => <button key={item} className={`pill ${method === item ? "active" : ""}`} onClick={() => setMethod(item)}>{item === "All" ? "All methods" : item}</button>)}</div>
+      {categoryFilter || dayFilter != null ? (
+        <div className="wrap" style={{ marginTop: 8 }}>
+          {categoryFilter ? (
+            <span className="removable-chip">
+              {categoryFilter.name}
+              <button type="button" aria-label={`Remove ${categoryFilter.name} filter`} onClick={() => setCategoryFilter(null)}><XIcon size={12} /></button>
+            </span>
+          ) : null}
+          {dayFilter != null ? (
+            <span className="removable-chip">
+              {dayFilter} {MONTHS[month.month - 1].slice(0, 3)}
+              <button type="button" aria-label="Remove day filter" onClick={() => setDayFilter(null)}><XIcon size={12} /></button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="filter-summary">
-        <span>{rows.length} payment{rows.length === 1 ? "" : "s"} · Spent {displayPaise(totalSpent)}</span>
+        <span>
+          {rows.length} payment{rows.length === 1 ? "" : "s"}
+          {" · "}<span className="sum-spent">Spent {spentTotal > 0 ? `-${displayPaise(spentTotal)}` : displayPaise(0)}</span>
+          {" · "}<span className="sum-received">Received {receivedTotal > 0 ? `+${displayPaise(receivedTotal)}` : displayPaise(0)}</span>
+        </span>
         {hasFilters ? (
-          <button className="ghost" onClick={() => { setQuery(""); setChip("All"); setMethod("All"); }}>Clear filters</button>
+          <button className="ghost" onClick={clearFilters}>Clear filters</button>
         ) : null}
       </div>
       </aside>
@@ -1276,7 +1336,7 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick }: 
           <strong>{hasFilters ? "No matching payments" : "No payments in this month"}</strong>
           <p>{hasFilters ? "Try clearing your search or category/method filters." : "Add a payment or import a bank statement to populate this month."}</p>
           {hasFilters ? (
-            <button className="btn-secondary" style={{ maxWidth: 180, marginTop: 4 }} onClick={() => { setQuery(""); setChip("All"); setMethod("All"); }}>Clear filters</button>
+            <button className="btn-secondary" style={{ maxWidth: 180, marginTop: 4 }} onClick={clearFilters}>Clear filters</button>
           ) : (
             <p style={{ marginTop: 4 }}>Tap the floating + Add button below to add one.</p>
           )}
@@ -1301,15 +1361,21 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
   const wrap = weeklyWrap(savingsTransactions, nowIso());
   const previous = addMonths(month, -1);
   const previousFigures = previous ? summarizeMonth(savingsTransactions, previous) : null;
-  const max = Math.max(pace.projectedPaise, budget?.overallLimitPaise ?? 0, ...pace.cumulative, 1);
-  const points = pace.cumulative.map((value, index) => {
-    const x = (index / Math.max(1, pace.daysInMonth - 1)) * 320;
-    const y = 140 - (value / max) * 120;
-    return `${x},${y}`;
-  }).join(" ");
-  const projectedY = 140 - (pace.projectedPaise / max) * 120;
-  const budgetY = budget?.overallLimitPaise ? 140 - (budget.overallLimitPaise / max) * 120 : null;
-  const sbBalance = session.savingsBalanceAvailable();
+  const previousLabel = previous ? MONTHS[previous.month - 1].slice(0, 3) : "Previous";
+  const monthShort = MONTHS[month.month - 1].slice(0, 3);
+  const inProgress = offset === 0;
+  const trendMonths = [-5, -4, -3, -2, -1, 0].flatMap((step) => {
+    const item = addMonths(month, step);
+    return item ? [item] : [];
+  });
+  const trend = cashFlowPoints(savingsTransactions, trendMonths);
+  const methods = methodSpend(savingsTransactions, (iso) => yearMonthContains(month, iso));
+  const progress = budget ? budgetProgress(savingsTransactions, budget) : [];
+  const kept = figures.incomePaise - figures.consumptionExpensePaise;
+  const weekChange = wrap.previousSpentPaise > 0 ? Math.round(((wrap.spentPaise - wrap.previousSpentPaise) / wrap.previousSpentPaise) * 100) : null;
+  const daily = pace.cumulative.map((value, index) => value - (index > 0 ? pace.cumulative[index - 1] : 0));
+  const salaryCycles = buildSalaryCycleHistory(savingsTransactions, nowIso(), session.state.settings.salaryDay ?? 28, 4);
+  const activeCycle = salaryCycles[0] ?? null;
   return (
     <>
       <p className="eyebrow">Savings account pace, not just a score</p>
@@ -1317,42 +1383,463 @@ function InsightsScreen({ session }: { session: LedgerSession }) {
         <h1>Insights</h1>
         <MonthNav offset={offset} setOffset={setOffset} />
       </div>
+      <div className="ins-kpis">
+        <div className="ins-kpi">
+          <small>Came in</small>
+          <strong>{displayPaise(figures.incomePaise)}</strong>
+          <em>{previousLabel} {compact(previousFigures?.incomePaise ?? 0)}</em>
+        </div>
+        <div className="ins-kpi">
+          <small>Went out</small>
+          <strong>{displayPaise(figures.consumptionExpensePaise)}</strong>
+          <em>{previousLabel} {compact(previousFigures?.consumptionExpensePaise ?? 0)}</em>
+        </div>
+        <div className="ins-kpi">
+          <small>Savings rate</small>
+          <strong>{figures.savingsRateMilli != null && figures.incomePaise > 0 ? `${Math.round(figures.savingsRateMilli / 10)}%` : "—"}</strong>
+          <em className={kept >= 0 ? "good" : "bad"}>{compact(Math.abs(kept))} {kept >= 0 ? "kept" : "overspent"}</em>
+        </div>
+        <div className="ins-kpi">
+          <small>Last 7 days</small>
+          <strong>{displayPaise(wrap.spentPaise)}</strong>
+          {weekChange != null ? (
+            <em className={weekChange > 0 ? "bad" : "good"}>{weekChange > 0 ? "▲" : "▼"} {Math.abs(weekChange)}% vs prior week</em>
+          ) : (
+            <em>No spend the week before</em>
+          )}
+        </div>
+      </div>
+      {activeCycle ? (
+        <div className="card ins-card ins-salary-card">
+          <div className="split ins-salary-head">
+            <div>
+              <h2>Since salary credit</h2>
+              <p className="ins-sub" style={{ marginBottom: 0 }}>
+                {activeCycle.autoDetected ? `Auto-detected · ${activeCycle.label}` : `Salary cycle · ${activeCycle.label}`}
+              </p>
+            </div>
+            <span className={`ins-cycle-badge ${activeCycle.excessFromPrevPaise > 0 ? "clay" : "sage"}`}>
+              {activeCycle.excessFromPrevPaise > 0
+                ? `Excess -${displayPaise(activeCycle.excessFromPrevPaise)} from prev`
+                : `Saved +${displayPaise(activeCycle.savedPaise)}`}
+            </span>
+          </div>
+          <div className="ins-salary-stats">
+            <div className="ins-salary-stat">
+              <small>Salary credited ({formatYmdLabel(activeCycle.startDate)})</small>
+              <strong>{displayPaise(activeCycle.salaryPaise)}</strong>
+            </div>
+            <div className="ins-salary-stat">
+              <small>Spent since salary</small>
+              <strong>{activeCycle.spentPaise > 0 ? `-${displayPaise(activeCycle.spentPaise)}` : displayPaise(0)}</strong>
+            </div>
+            <div className={`ins-salary-stat ${activeCycle.excessFromPrevPaise > 0 ? "clay" : "sage"}`}>
+              <small>{activeCycle.excessFromPrevPaise > 0 ? "Excess used from prev" : "Saved this cycle"}</small>
+              <strong>
+                {activeCycle.excessFromPrevPaise > 0
+                  ? `-${displayPaise(activeCycle.excessFromPrevPaise)}`
+                  : `+${displayPaise(activeCycle.savedPaise)}`}
+              </strong>
+            </div>
+          </div>
+          <div className="ins-salary-bar-wrap">
+            <div className="ins-salary-bar">
+              <span
+                className={activeCycle.excessFromPrevPaise > 0 ? "over" : ""}
+                style={{ width: `${Math.min(100, activeCycle.salaryPaise > 0 ? activeCycle.spentPct : activeCycle.spentPaise > 0 ? 100 : 0)}%` }}
+              />
+            </div>
+            <div className="ins-salary-bar-meta">
+              <span>
+                {activeCycle.salaryPaise > 0
+                  ? `${activeCycle.spentPct}% of salary spent${activeCycle.excessFromPrevPaise > 0 ? " · dipped into previous savings" : ""}`
+                  : "No salary credit recorded yet in this cycle"}
+              </span>
+            </div>
+          </div>
+          {salaryCycles.length > 1 ? (
+            <div className="ins-salary-history">
+              <p className="ins-salary-history-title">Monthly savings by salary cycle</p>
+              {salaryCycles.map((cycle, index) => (
+                <div key={cycle.startDate} className="ins-salary-row">
+                  <div>
+                    <strong>{cycle.label}</strong>
+                    <small>{index === 0 ? "Current cycle" : "Completed"}</small>
+                  </div>
+                  <div className="ins-salary-mid"><small>Salary</small><span>{displayPaise(cycle.salaryPaise)}</span></div>
+                  <div className="ins-salary-mid"><small>Spent</small><span>{displayPaise(cycle.spentPaise)}</span></div>
+                  <span className={`ins-cycle-badge ${cycle.excessFromPrevPaise > 0 ? "clay" : "sage"}`}>
+                    {cycle.excessFromPrevPaise > 0
+                      ? `Excess -${displayPaise(cycle.excessFromPrevPaise)} from prev`
+                      : `Saved +${displayPaise(cycle.savedPaise)}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="screen-grid insights-grid">
       <section className="col-main">
-      <div className="wrap">
-        <div className="card clay" style={{ minWidth: 96 }}><strong>{compact(wrap.spentPaise)}</strong><p>Last week</p></div>
-        <div className="card peri" style={{ minWidth: 96 }}><strong>{compact(previousFigures?.consumptionExpensePaise ?? 0)}</strong><p>{previous ? MONTHS[previous.month - 1] : "Previous"}</p></div>
-      </div>
-      <h2>At this pace, {MONTHS[month.month - 1]} ends near {displayPaise(pace.projectedPaise)}.</h2>
-      {budget?.overallLimitPaise ? <p>Budget {displayPaise(budget.overallLimitPaise)}</p> : <p>Set a budget in Manage to compare pace.</p>}
-      <svg className="chart" viewBox="0 0 320 160">
-        {budgetY != null ? <line x1="0" y1={budgetY} x2="320" y2={budgetY} stroke="var(--border-strong)" strokeDasharray="4 4" /> : null}
-        <polyline fill="none" stroke="var(--brand)" strokeWidth="3" points={points} />
-        <line x1={(Math.max(0, pace.todayDay - 1) / Math.max(1, pace.daysInMonth - 1)) * 320} y1={140 - ((pace.cumulative[pace.todayDay - 1] ?? 0) / max) * 120} x2="320" y2={projectedY} stroke="var(--coral)" strokeDasharray="5 5" />
-      </svg>
-      <div className="split caption"><span>1 {MONTHS[month.month - 1].slice(0, 3)}</span><span>{offset === 0 ? "Today" : `${pace.todayDay} ${MONTHS[month.month - 1].slice(0, 3)}`}</span><span>{pace.daysInMonth} {MONTHS[month.month - 1].slice(0, 3)}</span></div>
-      {pace.underBudgetPaise != null ? (
-        <p className={pace.underBudgetPaise >= 0 ? "green" : "warn"}>
-          {displayPaise(Math.abs(pace.underBudgetPaise))} {pace.underBudgetPaise >= 0 ? "under" : "over"} budget if this pace holds.
-        </p>
-      ) : null}
-      </section>
-      <section className="col-side">
-      <div className="card">
-        <div className="split"><h2>In and out</h2><span className="caption">{MONTHS[month.month - 1]}</span></div>
-        <div className="grid">
-          <div><p>Came in</p><strong>{displayPaise(figures.incomePaise)}</strong></div>
-          <div><p>Went out</p><strong>{displayPaise(figures.consumptionExpensePaise)}</strong></div>
-          {sbBalance ? <div><p>SB balance available</p><strong>{displayPaise(sbBalance.availablePaise)}</strong></div> : null}
+        <div className="card ins-card">
+          <h2>Spending pace</h2>
+          <p className="ins-sub">
+            {inProgress ? `At this pace, ${MONTHS[month.month - 1]} ends near ${displayPaise(pace.projectedPaise)}` : `${MONTHS[month.month - 1]} closed at ${displayPaise(pace.spentPaise)}`}
+            {pace.underBudgetPaise != null ? (
+              <b className={pace.underBudgetPaise >= 0 ? "green" : "warn"}>
+                {" · "}{displayPaise(Math.abs(pace.underBudgetPaise))} {pace.underBudgetPaise >= 0 ? "under" : "over"} budget
+              </b>
+            ) : null}
+          </p>
+          <PaceChart pace={pace} budgetPaise={budget?.overallLimitPaise ?? null} monthShort={monthShort} inProgress={inProgress} />
+          <div className="ins-legend">
+            <span><i style={{ background: "var(--brand)" }} />Spent so far</span>
+            {inProgress ? <span><i className="dash" style={{ borderColor: "var(--coral)" }} />Projection</span> : null}
+            {budget?.overallLimitPaise ? <span><i className="dash" style={{ borderColor: "var(--navy)" }} />Budget</span> : <span className="caption">Set a budget in Manage to compare pace</span>}
+          </div>
         </div>
-        {totals.map((item) => (
-          <div key={item.categoryID} className="split" style={{ marginTop: 8 }}>
-            <span>{item.name}</span>
-            <strong>{displayPaise(item.paise)}</strong>
+
+        <div className="card ins-card">
+          <h2>Last 6 months</h2>
+          <p className="ins-sub">Money in versus money out</p>
+          <TrendChart points={trend} inProgress={inProgress} />
+          <div className="ins-legend">
+            <span><i style={{ background: "#9fd9c6" }} />Came in</span>
+            <span><i style={{ background: "var(--navy)" }} />Went out</span>
+          </div>
+        </div>
+
+        <div className="card ins-card">
+          <h2>Daily spending</h2>
+          <p className="ins-sub">Darker days cost more · tap a day to see how much was spent</p>
+          <SpendCalendar
+            month={month}
+            daily={daily}
+            lastDay={inProgress ? pace.todayDay : pace.daysInMonth}
+            todayDay={inProgress ? pace.todayDay : null}
+          />
+        </div>
+      </section>
+
+      <section className="col-side">
+        <div className="card ins-card">
+          <h2>Where it went</h2>
+          <p className="ins-sub">By category · tap to highlight</p>
+          <CategoryDonut items={totals} />
+        </div>
+
+        <div className="card ins-card">
+          <h2>How you paid</h2>
+          <p className="ins-sub">Payment method split</p>
+          <MethodSplit items={methods} />
+        </div>
+
+        {progress.length > 0 ? (
+          <div className="card ins-card">
+            <h2>Budgets</h2>
+            <p className="ins-sub">Overall and category limits</p>
+            <div className="ins-budgets">
+              {progress.map((item) => {
+                const ratio = item.limitPaise > 0 ? item.spentPaise / item.limitPaise : 0;
+                const tone = ratio > 1 ? "over" : ratio >= 0.85 ? "near" : "";
+                return (
+                  <div key={item.categoryID ?? "overall"} className="ins-budget">
+                    <div className="split">
+                      <strong>{item.name}</strong>
+                      <span>{displayPaise(item.spentPaise)} of {displayPaise(item.limitPaise)}</span>
+                    </div>
+                    <div className="ins-track" role="progressbar" aria-label={`${item.name} budget used`} aria-valuenow={Math.round(ratio * 100)} aria-valuemin={0} aria-valuemax={100}>
+                      <i className={tone} style={{ width: `${Math.min(100, Math.round(ratio * 100))}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </section>
+      </div>
+    </>
+  );
+}
+
+interface PaymentsDrill {
+  offset: number;
+  categoryID?: string;
+  categoryName?: string;
+  day?: number;
+}
+
+function useMeasuredWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+function niceTicks(max: number, count = 3): number[] {
+  if (max <= 0) return [0];
+  const raw = max / count;
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((value) => value >= raw) ?? raw;
+  const ticks = [0];
+  while (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  return ticks;
+}
+
+function PaceChart({ pace, budgetPaise, monthShort, inProgress }: { pace: ReturnType<typeof monthPace>; budgetPaise: number | null; monthShort: string; inProgress: boolean }) {
+  const [ref, width] = useMeasuredWidth<HTMLDivElement>();
+  const height = 200;
+  const m = { t: 12, r: 12, b: 26, l: 48 };
+  const lastDay = inProgress ? pace.todayDay : pace.daysInMonth;
+  const ticks = niceTicks(Math.max(pace.projectedPaise, budgetPaise ?? 0, ...pace.cumulative, 1));
+  const top = ticks[ticks.length - 1];
+  const x = (day: number) => m.l + ((day - 1) / Math.max(1, pace.daysInMonth - 1)) * (width - m.l - m.r);
+  const y = (value: number) => height - m.b - (value / top) * (height - m.t - m.b);
+  const spent = pace.cumulative.slice(0, lastDay).map((value, index) => [x(index + 1), y(value)] as const);
+  const line = spent.map(([px, py], index) => `${index === 0 ? "M" : "L"}${px},${py}`).join("");
+  const area = spent.length > 0 ? `${line}L${spent[spent.length - 1][0]},${y(0)}L${spent[0][0]},${y(0)}Z` : "";
+  const todayValue = pace.cumulative[lastDay - 1] ?? 0;
+  const dayTicks = [1, 8, 15, 22, pace.daysInMonth];
+  return (
+    <div ref={ref} className="ins-chart">
+      {width > 0 ? (
+        <svg width={width} height={height} role="img" aria-label={`Cumulative spending for ${monthShort}${budgetPaise ? ` against a ${displayPaise(budgetPaise)} budget` : ""}`}>
+          {ticks.map((tick) => (
+            <g key={tick} className="ins-axis">
+              <line x1={m.l} x2={width - m.r} y1={y(tick)} y2={y(tick)} />
+              <text x={m.l - 8} y={y(tick) + 3.5} textAnchor="end">{compact(tick)}</text>
+            </g>
+          ))}
+          {dayTicks.map((day, index) => (
+            <text key={day} className="ins-axis-label" x={x(day)} y={height - 6} textAnchor={index === 0 ? "start" : index === dayTicks.length - 1 ? "end" : "middle"}>
+              {day} {monthShort}
+            </text>
+          ))}
+          {area ? <path d={area} fill="var(--brand)" fillOpacity={0.12} /> : null}
+          {line ? <path d={line} fill="none" stroke="var(--brand)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" /> : null}
+          {inProgress && lastDay < pace.daysInMonth ? (
+            <line x1={x(lastDay)} y1={y(todayValue)} x2={x(pace.daysInMonth)} y2={y(pace.projectedPaise)} stroke="var(--coral)" strokeWidth={2} strokeDasharray="5 5" />
+          ) : null}
+          {budgetPaise ? <line x1={m.l} x2={width - m.r} y1={y(budgetPaise)} y2={y(budgetPaise)} stroke="var(--navy)" strokeWidth={1.5} strokeDasharray="4 4" /> : null}
+          {inProgress ? (
+            <>
+              <circle cx={x(lastDay)} cy={y(todayValue)} r={4.5} fill="#fff" stroke="var(--brand)" strokeWidth={2.5}>
+                <title>Today · {displayPaise(todayValue)} spent</title>
+              </circle>
+              {lastDay < pace.daysInMonth ? (
+                <circle cx={x(pace.daysInMonth)} cy={y(pace.projectedPaise)} r={4} fill="var(--coral)">
+                  <title>Projected · {displayPaise(pace.projectedPaise)}</title>
+                </circle>
+              ) : null}
+            </>
+          ) : null}
+        </svg>
+      ) : null}
+    </div>
+  );
+}
+
+function TrendChart({ points, inProgress }: { points: Array<{ month: { year: number; month: number }; incomePaise: number; expensePaise: number }>; inProgress: boolean }) {
+  const [ref, width] = useMeasuredWidth<HTMLDivElement>();
+  const height = 180;
+  const m = { t: 8, r: 6, b: 24, l: 48 };
+  const ticks = niceTicks(Math.max(1, ...points.map((point) => Math.max(point.incomePaise, point.expensePaise))));
+  const top = ticks[ticks.length - 1];
+  const y = (value: number) => height - m.b - (value / top) * (height - m.t - m.b);
+  const band = (width - m.l - m.r) / Math.max(1, points.length);
+  const bar = Math.max(4, Math.min(16, (band * 0.6 - 3) / 2));
+  return (
+    <div ref={ref} className="ins-chart">
+      {width > 0 ? (
+        <svg width={width} height={height} role="img" aria-label="Money in and money out for the last six months">
+          {ticks.map((tick) => (
+            <g key={tick} className="ins-axis">
+              <line x1={m.l} x2={width - m.r} y1={y(tick)} y2={y(tick)} />
+              <text x={m.l - 8} y={y(tick) + 3.5} textAnchor="end">{compact(tick)}</text>
+            </g>
+          ))}
+          {points.map((point, index) => {
+            const cx = m.l + band * index + band / 2;
+            const label = `${MONTHS[point.month.month - 1].slice(0, 3)}`;
+            const partial = inProgress && index === points.length - 1;
+            return (
+              <g key={`${point.month.year}-${point.month.month}`}>
+                <rect x={cx - bar - 1.5} y={y(point.incomePaise)} width={bar} height={y(0) - y(point.incomePaise)} rx={4} fill="#9fd9c6">
+                  <title>{label} came in · {displayPaise(point.incomePaise)}</title>
+                </rect>
+                <rect x={cx + 1.5} y={y(point.expensePaise)} width={bar} height={y(0) - y(point.expensePaise)} rx={4} fill="var(--navy)" opacity={partial ? 0.55 : 1}>
+                  <title>{label} went out · {displayPaise(point.expensePaise)}{partial ? " so far" : ""}</title>
+                </rect>
+                <text className="ins-axis-label" x={cx} y={height - 6} textAnchor="middle">{label}</text>
+              </g>
+            );
+          })}
+        </svg>
+      ) : null}
+    </div>
+  );
+}
+
+function donutArc(cx: number, cy: number, inner: number, outer: number, start: number, end: number): string {
+  const point = (radius: number, angle: number) => `${cx + radius * Math.sin(angle)},${cy - radius * Math.cos(angle)}`;
+  const large = end - start > Math.PI ? 1 : 0;
+  return `M${point(outer, start)}A${outer},${outer} 0 ${large} 1 ${point(outer, end)}L${point(inner, end)}A${inner},${inner} 0 ${large} 0 ${point(inner, start)}Z`;
+}
+
+function CategoryDonut({ items }: { items: Array<{ categoryID: string; name: string; paise: number }> }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const total = items.reduce((sum, item) => sum + item.paise, 0);
+  if (total <= 0) {
+    return <p className="caption">No spending recorded this month yet.</p>;
+  }
+  const sorted = [...items].sort((a, b) => b.paise - a.paise);
+  const top = sorted.slice(0, 6);
+  const rest = sorted.slice(6).reduce((sum, item) => sum + item.paise, 0);
+  const slices = [
+    ...top.map((item) => ({ ...item, color: colorForCategory(item.categoryID) })),
+    ...(rest > 0 ? [{ categoryID: "__others", name: "Others", paise: rest, color: "#8aa0ac" }] : []),
+  ];
+  const active = slices.find((slice) => slice.categoryID === selectedId) ?? null;
+  const toggle = (id: string) => setSelectedId((prev) => (prev === id ? null : id));
+  const size = 150;
+  const gap = slices.length > 1 ? 0.025 : 0;
+  let angle = 0;
+  return (
+    <div className="ins-donut-row">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Share of spending by category">
+        {slices.map((slice) => {
+          const sweep = Math.min((slice.paise / total) * Math.PI * 2, Math.PI * 2 - 0.0001);
+          const start = angle + gap / 2;
+          const end = angle + sweep - gap / 2;
+          angle += sweep;
+          const dimmed = active != null && active.categoryID !== slice.categoryID;
+          return (
+            <path
+              key={slice.categoryID}
+              className="ins-slice"
+              d={donutArc(size / 2, size / 2, size * 0.31, size / 2, start, Math.max(start + 0.001, end))}
+              fill={slice.color}
+              opacity={dimmed ? 0.3 : 1}
+              onClick={() => toggle(slice.categoryID)}
+            >
+              <title>{slice.name} · {displayPaise(slice.paise)}</title>
+            </path>
+          );
+        })}
+        <text x={size / 2} y={size / 2 - 2} textAnchor="middle" className="ins-donut-total">
+          {compact(active ? active.paise : total)}
+        </text>
+        <text x={size / 2} y={size / 2 + 15} textAnchor="middle" className="ins-axis-label">
+          {active ? active.name.slice(0, 12) : "spent"}
+        </text>
+      </svg>
+      <div className="ins-list">
+        {slices.map((slice) => {
+          const isSelected = active?.categoryID === slice.categoryID;
+          const isDim = active != null && !isSelected;
+          return (
+            <button
+              key={slice.categoryID}
+              type="button"
+              className={`ins-row ${isSelected ? "active" : ""} ${isDim ? "dim" : ""}`}
+              aria-pressed={isSelected}
+              onClick={() => toggle(slice.categoryID)}
+            >
+              <i style={{ background: slice.color }} />
+              <span>{slice.name}</span>
+              <strong>{displayPaise(slice.paise)}<small>{Math.round((slice.paise / total) * 100)}%</small></strong>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const METHOD_COLORS: Record<string, string> = {
+  UPI: "var(--brand)",
+  "Net Banking": "var(--navy)",
+  "Debit Card": "var(--coral)",
+  Cash: "#8aa0ac",
+};
+
+function MethodSplit({ items }: { items: Array<{ method: string; paise: number }> }) {
+  const total = items.reduce((sum, item) => sum + item.paise, 0);
+  if (total <= 0) return <p className="caption">No payments recorded this month yet.</p>;
+  return (
+    <>
+      <div className="ins-stack" aria-hidden="true">
+        {items.map((item) => (
+          <span key={item.method} style={{ width: `${(item.paise / total) * 100}%`, background: METHOD_COLORS[item.method] ?? "#b9c8d0" }} />
+        ))}
+      </div>
+      <div className="ins-list">
+        {items.map((item) => (
+          <div key={item.method} className="ins-row">
+            <i style={{ background: METHOD_COLORS[item.method] ?? "#b9c8d0" }} />
+            <span>{item.method}</span>
+            <strong>{displayPaise(item.paise)}<small>{Math.round((item.paise / total) * 100)}%</small></strong>
           </div>
         ))}
       </div>
-      </section>
+    </>
+  );
+}
+
+function SpendCalendar({ month, daily, lastDay, todayDay }: { month: { year: number; month: number }; daily: number[]; lastDay: number; todayDay: number | null }) {
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  useEffect(() => {
+    setSelectedDay(null);
+  }, [month.year, month.month]);
+  const lead = (new Date(Date.UTC(month.year, month.month - 1, 1)).getUTCDay() + 6) % 7;
+  const spent = daily.slice(0, lastDay).filter((value) => value > 0).sort((a, b) => a - b);
+  const cap = Math.max(1, spent[Math.floor((spent.length - 1) * 0.9)] ?? 1);
+  const monthShort = MONTHS[month.month - 1].slice(0, 3);
+  const selectedPaise = selectedDay != null ? (daily[selectedDay - 1] ?? 0) : null;
+  return (
+    <>
+      <div className="ins-cal" role="group" aria-label={`Daily spending for ${MONTHS[month.month - 1]}`}>
+        {["M", "T", "W", "T", "F", "S", "S"].map((label, index) => <b key={index} aria-hidden="true">{label}</b>)}
+        {Array.from({ length: lead }, (_, index) => <span key={`lead-${index}`} />)}
+        {daily.map((value, index) => {
+          const day = index + 1;
+          if (day > lastDay) return <span key={day} className="ins-day future">{day}</span>;
+          const strength = value > 0 ? 0.15 + 0.85 * Math.sqrt(Math.min(value, cap) / cap) : 0;
+          const label = `${day} ${monthShort} · ${displayPaise(value)}`;
+          const isSelected = selectedDay === day;
+          return (
+            <button
+              key={day}
+              type="button"
+              className={`ins-day ${day === todayDay ? "today" : ""} ${isSelected ? "selected" : ""}`}
+              style={value > 0 ? { background: `rgba(11, 138, 149, ${strength.toFixed(2)})`, color: strength > 0.55 ? "#fff" : undefined } : undefined}
+              title={label}
+              aria-label={label}
+              aria-pressed={isSelected}
+              onClick={() => setSelectedDay((prev) => (prev === day ? null : day))}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+      {selectedDay != null && selectedPaise != null ? (
+        <div className="ins-day-detail" role="status" aria-live="polite">
+          <span>{selectedDay} {MONTHS[month.month - 1]}</span>
+          <strong>{selectedPaise > 0 ? `${displayPaise(selectedPaise)} spent` : "No spending"}</strong>
+        </div>
+      ) : null}
+      <div className="ins-scale" aria-hidden="true">
+        <span>Less</span>
+        {[0, 0.3, 0.55, 0.8, 1].map((level) => <i key={level} style={{ background: level === 0 ? "var(--surface-muted)" : `rgba(11, 138, 149, ${level})` }} />)}
+        <span>More</span>
       </div>
     </>
   );
@@ -1476,18 +1963,15 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   const month = yearMonthContaining(nowIso());
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>("general");
-  const income = session.state.incomeSources.reduce((sum, item) => sum + item.monthlyPaise, 0) || summarizeMonth(session.visibleTransactions(), month).incomePaise;
   const budgetLimit = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month)?.overallLimitPaise ?? null;
   const renderPage = (current: PlanPage, embedded: boolean) => (
     <>
       {current === "budget" ? <BudgetForm session={session} refresh={refresh} /> : null}
-      {current === "income" ? <IncomeForm session={session} refresh={refresh} /> : null}
       {current === "import" ? <ImportForm session={session} refresh={refresh} /> : null}
       {current === "settings" ? (
         <SettingsForm
           session={session}
           refresh={refresh}
-          onLock={onLock}
           onImport={() => setPage("import")}
           embedded={embedded}
           section={embedded ? settingsSection ?? "general" : undefined}
@@ -1502,14 +1986,16 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
     const navItems: Array<{ id: PlanPage; title: string; foot: string; icon: React.ReactNode }> = [
       { id: "settings", title: "Settings", foot: "Balance, backup & security", icon: <SlidersIcon size={16} /> },
       { id: "budget", title: "Monthly budget", foot: budgetLimit != null ? `${displayPaise(budgetLimit)} limit` : "Not set", icon: <WalletIcon size={16} /> },
-      { id: "income", title: "Income sources", foot: income ? `${displayPaise(income)} / month` : "None yet", icon: <ArrowDownLeftIcon size={16} /> },
       { id: "import", title: "Import bank statement", foot: "CSV · Excel · PDF", icon: <UploadIcon size={16} /> },
     ];
     return (
       <div className="manage-hub">
-        <div>
-          <p className="eyebrow">Budgets, income, and backups</p>
-          <h1>Manage</h1>
+        <div className="manage-head">
+          <div>
+            <p className="eyebrow">Budgets and backups</p>
+            <h1>Manage</h1>
+          </div>
+          <button type="button" className="manage-signout-btn" onClick={() => void onLock()}>Sign out</button>
         </div>
         <div className="settings-layout manage-layout">
           <nav className="settings-nav manage-nav" aria-label="Manage sections">
@@ -1560,9 +2046,12 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
 
   return (
     <div className="manage-hub">
-      <div>
-        <p className="eyebrow">Budgets, income, and backups</p>
-        <h1>Manage</h1>
+      <div className="manage-head">
+        <div>
+          <p className="eyebrow">Budgets and backups</p>
+          <h1>Manage</h1>
+        </div>
+        <button type="button" className="manage-signout-btn" onClick={() => void onLock()}>Sign out</button>
       </div>
 
       <div className="manage-tiles">
@@ -1596,21 +2085,6 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
           </div>
         </button>
 
-        <button className="card manage-tile" onClick={() => setPage("income")}>
-          <div className="manage-tile-head">
-            <span className="manage-tile-ico"><ArrowDownLeftIcon size={18} /></span>
-            <ChevronRightIcon size={16} />
-          </div>
-          <div className="manage-tile-body">
-            <strong>Income sources</strong>
-            <p>Track salary and recurring monthly inflows.</p>
-          </div>
-          <div className="manage-tile-foot">
-            <span className={income ? "" : "muted"}>
-              {income ? `${displayPaise(income)} / month` : "None yet"}
-            </span>
-          </div>
-        </button>
         <button className="card manage-tile" onClick={() => setPage("import")}>
           <div className="manage-tile-head">
             <span className="manage-tile-ico"><UploadIcon size={18} /></span>
@@ -2180,9 +2654,11 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
 
         {cards.length > 0 ? (
           <div className="cc-summary">
-            <div><span>Current balance</span><strong>{displayPaise(totalBalance)}</strong></div>
-            <div><span>Bill outstanding</span><strong>{displayPaise(totalOutstanding)}</strong></div>
-            <div><span>Available</span><strong>{compact(totalAvailable)}</strong></div>
+            <div><span>Current bill due</span><strong>{displayPaise(totalBalance)}</strong></div>
+            {cycles.some((item) => item.status.hasStatement) && totalOutstanding !== totalBalance ? (
+              <div><span>Bill outstanding</span><strong>{displayPaise(totalOutstanding)}</strong></div>
+            ) : null}
+            <div><span>Current balance</span><strong>{compact(totalAvailable)}</strong></div>
             <div><span>Used</span><strong className={utilClass(totalUtil)}>{totalUtil}%</strong></div>
           </div>
         ) : null}
@@ -2226,11 +2702,11 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
                   <div className="cc-number">•••• •••• •••• {card.last4}</div>
                   <div className="cc-spend">
                     <div>
-                      <span className="cc-label">Current balance</span>
+                      <span className="cc-label">Current bill due</span>
                       <strong>{displayPaise(balancePaise)}</strong>
                     </div>
                     <div style={{ textAlign: "right" }}>
-                      <span className="cc-label">Available</span>
+                      <span className="cc-label">Current balance</span>
                       <strong>{compact(availablePaise)}</strong>
                     </div>
                   </div>
@@ -2456,31 +2932,6 @@ function utilClass(pct: number): string {
   if (pct >= 30) return "util-mid";
   return "util-low";
 }
-
-function IncomeForm({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
-  return (
-    <div className="card">
-      <h2>Income sources</h2>
-      <Field label="Income source">
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Salary" />
-      </Field>
-      <Field label="Monthly amount (₹)">
-        <input value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Monthly amount" />
-      </Field>
-      <button className="primary" onClick={async () => {
-        const paise = parsePaise(amount);
-        if (!name.trim() || paise == null) return;
-        session.state.incomeSources.push({ id: newGoalId(), name: name.trim(), monthlyPaise: paise });
-        await session.persist();
-        refresh();
-      }}>Add income source</button>
-      {session.state.incomeSources.map((item) => <p key={item.id}>{item.name} · {displayPaise(item.monthlyPaise)}</p>)}
-    </div>
-  );
-}
-
 
 function SpendByDay({ session }: { session: LedgerSession }) {
   const month = yearMonthContaining(nowIso());
@@ -2890,7 +3341,6 @@ function SettingsAccordion({
 function SettingsForm({
   session,
   refresh,
-  onLock,
   onImport,
   embedded = false,
   section,
@@ -2898,7 +3348,6 @@ function SettingsForm({
 }: {
   session: LedgerSession;
   refresh: () => void;
-  onLock: () => Promise<void>;
   onImport: () => void;
   embedded?: boolean;
   section?: SettingsSectionId | null;
@@ -2932,14 +3381,6 @@ function SettingsForm({
   return (
     <div className={`settings-stack ${embedded ? "embedded" : ""}`}>
       {embedded ? null : <h2>Settings</h2>}
-      <div className="card settings-account-row">
-        <div>
-          <h3 className="settings-section-title">Session</h3>
-          <p className="settings-hint" style={{ marginBottom: 0 }}>Sign out MoneyTracker on this device.</p>
-        </div>
-        <button type="button" className="primary" onClick={() => void onLock()}>Sign out</button>
-      </div>
-
       <div className="settings-layout">
       {embedded ? null : (
       <nav className="settings-nav" aria-label="Settings sections">
@@ -2993,10 +3434,14 @@ function SettingsForm({
           <input
             type="checkbox"
             checked={Boolean(session.state.settings.liquidGlassEnabled)}
-            onChange={async (event) => {
-              session.setLiquidGlass(event.target.checked);
-              await session.persist();
+            onChange={(event) => {
+              const enabled = event.target.checked;
+              session.setLiquidGlass(enabled);
+              // Switch instantly, then save to the server in the background.
+              if (enabled) document.documentElement.dataset.glass = "true";
+              else delete document.documentElement.dataset.glass;
               refresh();
+              void session.persist();
             }}
           />
         </label>
@@ -3008,10 +3453,11 @@ function SettingsForm({
           <input
             type="checkbox"
             checked={session.isDemo}
-            onChange={async (event) => {
+            onChange={(event) => {
               session.setDemoMode(event.target.checked);
-              await session.persist();
+              // Switch instantly, then save in the background (same pattern as liquid glass above).
               refresh();
+              void session.persist();
             }}
           />
         </label>
@@ -3377,7 +3823,7 @@ function SettingsForm({
 function MfaSettingsCard() {
   const [enabled, setEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [setup, setSetup] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [setup, setSetup] = useState<MfaSetupResult | null>(null);
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
 
@@ -3431,7 +3877,7 @@ function MfaSettingsCard() {
           <div className="mfa-qr-row">
             <img
               className="mfa-qr"
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(setup.otpauthUri)}`}
+              src={setup.qrDataUrl}
               alt="Authenticator QR code"
               width={160}
               height={160}
@@ -3673,29 +4119,78 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
   );
 }
 
+type PaymentKind = "received" | "spent" | "transfer";
+
+/** Cash-flow direction of a row: money in, money out, or a neutral own-account move. */
+function paymentKind(txn: Transaction): PaymentKind {
+  if (txn.transactionType === "Transfer" || txn.transactionType === "Reversal") return "transfer";
+  if (txn.flags.countsAsIncome || txn.transactionType === "Income" || txn.transactionType === "Refund") return "received";
+  if (txn.direction === "credit") return "received";
+  if (
+    txn.flags.countsAsConsumptionExpense ||
+    txn.flags.countsAsInvestment ||
+    txn.transactionType === "Expense" ||
+    txn.transactionType === "Investment"
+  ) {
+    return "spent";
+  }
+  if (txn.direction === "debit") return "spent";
+  return "transfer";
+}
+
+function paymentKindLabel(txn: Transaction, kind: PaymentKind): string {
+  if (kind === "received") return "Received";
+  if (kind === "spent") return "Spent";
+  return txn.transactionType === "Reversal" ? "Reversal" : "Transfer";
+}
+
+function signedPaymentAmount(txn: Transaction, kind: PaymentKind): string {
+  const amount = displayPaise(Math.abs(txn.amountPaise));
+  if (kind === "received") return `+${amount}`;
+  if (kind === "spent") return `-${amount}`;
+  return amount;
+}
+
 function DayGroup({ title, rows, session, onOpen }: { title: string; rows: Transaction[]; session: LedgerSession; onOpen?: (id: string) => void }) {
   if (rows.length === 0) return null;
-  const total = rows.filter((txn) => txn.flags.countsAsConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
+  const receivedTotal = rows.filter((txn) => paymentKind(txn) === "received").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
+  const spentTotal = rows.filter((txn) => paymentKind(txn) === "spent").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
+  const transferTotal = rows.filter((txn) => paymentKind(txn) === "transfer").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
   return (
     <>
-      <div className="dayhead"><span>{title}</span><span>{rows.length} payment{rows.length === 1 ? "" : "s"} · {displayPaise(total)}</span></div>
+      <div className="dayhead">
+        <span>{title}</span>
+        <span>
+          {rows.length} payment{rows.length === 1 ? "" : "s"}
+          {receivedTotal > 0 ? <> · <span className="dayhead-received">+{displayPaise(receivedTotal)}</span></> : null}
+          {spentTotal > 0 ? <> · <span className="dayhead-spent">-{displayPaise(spentTotal)}</span></> : null}
+          {receivedTotal === 0 && spentTotal === 0 && transferTotal > 0 ? <> · {displayPaise(transferTotal)}</> : null}
+        </span>
+      </div>
       {rows.map((txn) => {
         const name = session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID;
+        const kind = paymentKind(txn);
         return (
-          <button key={txn.id} className="txn" style={{ width: "100%", background: "transparent", borderLeft: 0, borderRight: 0, borderTop: 0, color: "inherit" }} onClick={() => onOpen?.(txn.id)}>
-            <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID) }}>
-              <CategoryIcon category={`${name} ${txn.categoryID}`} size={16} />
+          <button key={txn.id} className={`txn txn-kind-${kind}`} style={{ width: "100%", borderLeft: 0, borderRight: 0, borderTop: 0, color: "inherit" }} onClick={() => onOpen?.(txn.id)}>
+            <span className="txn-ico-wrap">
+              <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID) }}>
+                <CategoryIcon category={`${name} ${txn.categoryID}`} size={16} />
+              </span>
+              <span className={`txn-dir-badge ${kind}`} aria-hidden="true">
+                {kind === "received" ? <ArrowDownLeftIcon size={9} /> : kind === "spent" ? <ArrowUpRightIcon size={9} /> : <RepeatIcon size={9} />}
+              </span>
             </span>
             <div className="grow" style={{ textAlign: "left" }}>
               <strong>{txn.merchant}</strong>
               <div className="txn-meta">
+                <span className={`dir-pill ${kind}`}>{paymentKindLabel(txn, kind)}</span>
                 <span className="caption">{name}</span>
                 {txn.paymentMethod === "Credit Card" && txn.cardLast4
                   ? <span className="method-tag card-tag"><CardIcon size={11} /> {cardLabel(session, txn.cardLast4)}</span>
                   : txn.paymentMethod ? <span className="method-tag">{txn.paymentMethod}</span> : null}
               </div>
             </div>
-            <div className="amount">{displayPaise(txn.amountPaise)}</div>
+            <div className={`amount amount-${kind}`}>{signedPaymentAmount(txn, kind)}</div>
             {onOpen ? <span className="txn-edit"><EditIcon size={14} /></span> : null}
           </button>
         );

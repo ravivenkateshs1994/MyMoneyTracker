@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize } from "node:path";
 import { migrateSqliteIfNeeded } from "./db";
 import { loadEnv } from "./env";
-import { handleApiRequest } from "./handler";
+import { CONTENT_SECURITY_POLICY, handleApiRequest, SECURITY_HEADERS } from "./handler";
 
 loadEnv();
 
@@ -41,7 +41,11 @@ function serveStatic(req: IncomingMessage, res: ServerResponse): void {
   const relative = url.pathname === "/" ? "/index.html" : url.pathname;
   const target = normalize(join(DIST, relative));
   const file = target.startsWith(DIST) && existsSync(target) && statSync(target).isFile() ? target : index;
-  res.writeHead(200, { "Content-Type": mime(file) });
+  res.writeHead(200, {
+    ...SECURITY_HEADERS,
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "Content-Type": mime(file),
+  });
   createReadStream(file).on("error", () => {
     if (!res.headersSent) {
       res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });

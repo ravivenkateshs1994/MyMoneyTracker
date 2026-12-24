@@ -3,6 +3,9 @@ import type { PersonalLedgerState } from "../core/types";
 
 const LEGACY_KEY = "mmt.personal.ledger.v1";
 
+/** Local mirror of the liquid-glass preference, so it can apply before the ledger loads. */
+export const LIQUID_GLASS_PREF_KEY = "mmt.liquidGlassEnabled";
+
 async function api(path: string, init?: RequestInit): Promise<Response> {
   return fetch(path, { credentials: "include", ...init });
 }

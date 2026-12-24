@@ -130,6 +130,33 @@ export async function updateUserTotp(username: string, secret: string | null, en
   if (error) throw new Error(`Supabase could not update MFA settings: ${error.message}`);
 }
 
+export interface ThrottleRow {
+  key: string;
+  failures: number;
+  locked_until: string | null;
+  updated_at: string;
+}
+
+export async function readThrottle(key: string): Promise<ThrottleRow | null> {
+  const { data, error } = await supabase()
+    .from("mymoneytracker_auth_throttle")
+    .select("key, failures, locked_until, updated_at")
+    .eq("key", key)
+    .maybeSingle();
+  if (error) throw new Error(`Supabase could not read sign-in attempts: ${error.message}`);
+  return (data as ThrottleRow | null) ?? null;
+}
+
+export async function writeThrottle(row: ThrottleRow): Promise<void> {
+  const { error } = await supabase().from("mymoneytracker_auth_throttle").upsert(row);
+  if (error) throw new Error(`Supabase could not save sign-in attempts: ${error.message}`);
+}
+
+export async function deleteThrottle(key: string): Promise<void> {
+  const { error } = await supabase().from("mymoneytracker_auth_throttle").delete().eq("key", key);
+  if (error) throw new Error(`Supabase could not clear sign-in attempts: ${error.message}`);
+}
+
 /** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */
 export async function migrateSqliteIfNeeded(): Promise<void> {
   const path = join(process.cwd(), "data", "mymoneytracker.sqlite");

@@ -16,8 +16,10 @@ export function validUsername(username: string): boolean {
   return /^[a-zA-Z0-9._@-]{3,64}$/.test(username.trim());
 }
 
+export const MIN_PASSWORD_LENGTH = 10;
+
 export function validPassword(password: string): boolean {
-  return password.length >= 4 && password.length <= 128;
+  return password.length >= MIN_PASSWORD_LENGTH && password.length <= 128;
 }
 
 export async function hashPassword(
@@ -40,8 +42,10 @@ export async function passwordMatches(password: string, record: PasswordHash): P
 }
 
 function sessionSecret(): string {
-  const secret = process.env.SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!secret) throw new Error("Set SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY in your environment.");
+  const secret = process.env.SESSION_SECRET?.trim() ?? "";
+  if (secret.length < 32) {
+    throw new Error("Set SESSION_SECRET to a random string of at least 32 characters in your environment.");
+  }
   return secret;
 }
 

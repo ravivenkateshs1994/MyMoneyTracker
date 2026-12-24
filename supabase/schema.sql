@@ -24,8 +24,17 @@ create table if not exists public.mymoneytracker (
   updated_at timestamptz not null default now()
 );
 
+-- Failed sign-in and authenticator-code attempts, used to lock out guessing.
+create table if not exists public.mymoneytracker_auth_throttle (
+  key text primary key,
+  failures integer not null default 0,
+  locked_until timestamptz,
+  updated_at timestamptz not null default now()
+);
+
 alter table public.mymoneytracker_users enable row level security;
 alter table public.mymoneytracker enable row level security;
+alter table public.mymoneytracker_auth_throttle enable row level security;
 
 -- No policies on purpose. The server uses the service role key,
 -- which bypasses RLS. The anon key cannot read or write these tables.

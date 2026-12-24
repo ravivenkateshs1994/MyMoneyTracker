@@ -14,6 +14,7 @@ import {
 import type { PersonalLedgerState } from "../src/core/types";
 import {
   hashPassword,
+  MIN_PASSWORD_LENGTH,
   passwordMatches,
   signMfaChallengeToken,
   signSessionToken,
@@ -22,17 +23,71 @@ import {
   verifyMfaChallengeToken,
   verifySessionToken,
 } from "./auth";
+import QRCode from "qrcode";
 import { createUser, findUserByUsername, hasAnyUser, readLedger, updateUserTotp, writeLedger } from "./db";
 import { loadEnv } from "./env";
 import { parseIngestText } from "./smsParser";
+import { AuthThrottle, lockedMessage } from "./throttle";
 import { generateTotpSecret, totpOtpAuthUri, verifyTotpCode } from "./totp";
 
 loadEnv();
 
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const throttle = new AuthThrottle();
+
+export const SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+};
+
+/** Keep in sync with the headers block in vercel.json. */
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   const json = JSON.stringify(body);
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers });
+  res.writeHead(status, {
+    ...SECURITY_HEADERS,
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...headers,
+  });
   res.end(json);
+}
+
+/** True when a browser sent this request from another site (cross-site request forgery). */
+function crossSiteRequest(req: IncomingMessage): boolean {
+  if (req.headers["sec-fetch-site"] === "cross-site") return true;
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").split(",")[0].trim();
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
+}
+
+function hasBody(req: IncomingMessage): boolean {
+  return Number(req.headers["content-length"] ?? 0) > 0 || req.headers["transfer-encoding"] != null;
 }
 
 function cookieToken(req: IncomingMessage): string | null {
@@ -57,10 +112,49 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
     if (typeof maybe.body === "string") return JSON.parse(maybe.body);
     return maybe.body;
   }
+  if (Number(req.headers["content-length"] ?? 0) > MAX_BODY_BYTES) throw new HttpError(413, "The request is too large.");
   const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, "The request is too large.");
+    chunks.push(buffer);
+  }
   const raw = Buffer.concat(chunks).toString("utf8");
-  return raw ? JSON.parse(raw) : {};
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new HttpError(400, "The request body is not valid JSON.");
+  }
+}
+
+/** Verifies an authenticator code under the per-user lockout. Sends the error response and returns false on failure. */
+async function checkCode(
+  res: ServerResponse,
+  username: string,
+  secret: string,
+  code: string | undefined,
+  failStatus: number,
+  failMessage = "Invalid 6-digit authenticator code.",
+): Promise<boolean> {
+  const key = `mfa:${username}`;
+  if (await rejectIfLocked(res, key)) return false;
+  if (!verifyTotpCode(secret, code ?? "")) {
+    await throttle.recordFailure(key);
+    send(res, failStatus, { error: failMessage });
+    return false;
+  }
+  await throttle.clear(key);
+  return true;
+}
+
+/** Sends a 429 and returns true when the key is locked out. */
+async function rejectIfLocked(res: ServerResponse, key: string): Promise<boolean> {
+  const ms = await throttle.lockedForMs(key);
+  if (ms <= 0) return false;
+  send(res, 429, { error: lockedMessage(ms) }, { "Retry-After": String(Math.ceil(ms / 1000)) });
+  return true;
 }
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -68,6 +162,18 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
   if (!url.pathname.startsWith("/api/")) return false;
 
   try {
+    const reading = req.method === "GET" || req.method === "HEAD";
+    if (!reading && url.pathname !== "/api/ingest") {
+      if (crossSiteRequest(req)) {
+        send(res, 403, { error: "Cross-site requests are not allowed." });
+        return true;
+      }
+      if (hasBody(req) && !String(req.headers["content-type"] ?? "").startsWith("application/json")) {
+        send(res, 415, { error: "Send the request body as application/json." });
+        return true;
+      }
+    }
+
     if (url.pathname === "/api/status" && req.method === "GET") {
       const userExists = await hasAnyUser();
       const username = verifySessionToken(cookieToken(req));
@@ -95,7 +201,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       if (!validPassword(password)) {
-        send(res, 400, { error: "Use a password of at least 4 characters." });
+        send(res, 400, { error: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` });
         return true;
       }
       const created = await createUser(username, await hashPassword(password));
@@ -108,6 +214,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const body = (await readJsonBody(req)) as { username?: string; password?: string };
       const username = body.username?.trim().toLowerCase() ?? "";
       const password = body.password ?? "";
+      const throttleKey = `login:${username}`;
+      if (await rejectIfLocked(res, throttleKey)) return true;
       const user = username ? await findUserByUsername(username) : null;
       if (
         !user ||
@@ -117,9 +225,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           iterations: user.password_iterations,
         }))
       ) {
+        await throttle.recordFailure(throttleKey);
         send(res, 401, { error: "Invalid username or password." });
         return true;
       }
+      await throttle.clear(throttleKey);
       if (user.totp_enabled && user.totp_secret) {
         send(res, 200, {
           ok: false,
@@ -145,10 +255,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "MFA is not enabled for this account." });
         return true;
       }
-      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
-        send(res, 401, { error: "Invalid 6-digit authenticator code." });
-        return true;
-      }
+      if (!(await checkCode(res, user.username, user.totp_secret, body.code, 401))) return true;
       const token = signSessionToken(user.username);
       send(res, 200, { ok: true, username: user.username }, { "Set-Cookie": sessionCookie(token, req) });
       return true;
@@ -160,9 +267,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "Sign in first." });
         return true;
       }
+      const existing = await findUserByUsername(username);
+      if (existing?.totp_enabled) {
+        send(res, 409, { error: "MFA is already enabled. Turn it off with a current code before setting it up again." });
+        return true;
+      }
       const secret = generateTotpSecret();
       await updateUserTotp(username, secret, false);
-      send(res, 200, { secret, otpauthUri: totpOtpAuthUri(username, secret) });
+      const otpauthUri = totpOtpAuthUri(username, secret);
+      const qrSvg = await QRCode.toString(otpauthUri, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+      send(res, 200, {
+        secret,
+        otpauthUri,
+        qrDataUrl: `data:image/svg+xml;base64,${Buffer.from(qrSvg).toString("base64")}`,
+      });
       return true;
     }
 
@@ -178,8 +296,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 400, { error: "Start MFA setup first." });
         return true;
       }
-      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
-        send(res, 400, { error: "That 6-digit code did not match. Try the current code from your authenticator app." });
+      if (
+        !(await checkCode(res, username, user.totp_secret, body.code, 400,
+          "That 6-digit code did not match. Try the current code from your authenticator app."))
+      ) {
         return true;
       }
       await updateUserTotp(username, user.totp_secret, true);
@@ -199,10 +319,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 400, { error: "MFA is already disabled." });
         return true;
       }
-      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
-        send(res, 400, { error: "Invalid 6-digit authenticator code." });
-        return true;
-      }
+      if (!(await checkCode(res, username, user.totp_secret, body.code, 400))) return true;
       await updateUserTotp(username, null, false);
       send(res, 200, { ok: true, mfaEnabled: false });
       return true;
@@ -220,10 +337,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 400, { error: "Enable MFA in Settings → Two-factor authentication first." });
         return true;
       }
-      if (!verifyTotpCode(user.totp_secret, body.code ?? "")) {
-        send(res, 400, { error: "Invalid 6-digit authenticator code." });
-        return true;
-      }
+      if (!(await checkCode(res, username, user.totp_secret, body.code, 400))) return true;
       send(res, 200, { ok: true });
       return true;
     }
@@ -342,7 +456,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     send(res, 404, { error: "Unknown API route." });
     return true;
   } catch (error) {
-    send(res, 500, { error: error instanceof Error ? error.message : "The server failed." });
+    send(res, error instanceof HttpError ? error.status : 500, {
+      error: error instanceof Error ? error.message : "The server failed.",
+    });
     return true;
   }
 }

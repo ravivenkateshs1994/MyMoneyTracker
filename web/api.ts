@@ -16,6 +16,7 @@ export interface LoginResult {
 export interface MfaSetupResult {
   secret: string;
   otpauthUri: string;
+  qrDataUrl: string;
 }
 
 async function parse(response: Response): Promise<unknown> {
