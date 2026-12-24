@@ -43,10 +43,19 @@ create table if not exists public.mymoneytracker_push_subscriptions (
   updated_at timestamptz not null default now()
 );
 
+-- One row per reminder actually sent, so the scheduler sends at most once per IST day.
+create table if not exists public.mymoneytracker_reminder_sends (
+  kind text not null,
+  sent_on date not null,
+  sent_at timestamptz not null default now(),
+  primary key (kind, sent_on)
+);
+
 alter table public.mymoneytracker_users enable row level security;
 alter table public.mymoneytracker enable row level security;
 alter table public.mymoneytracker_auth_throttle enable row level security;
 alter table public.mymoneytracker_push_subscriptions enable row level security;
+alter table public.mymoneytracker_reminder_sends enable row level security;
 
 -- No policies on purpose. The server uses the service role key,
 -- which bypasses RLS. The anon key cannot read or write these tables.

@@ -235,6 +235,14 @@ export async function listPushSubscriptions(): Promise<PushSubscriptionRow[]> {
   return (data ?? []) as PushSubscriptionRow[];
 }
 
+/** Returns true if this call claimed the reminder for that day, false if it was already sent. */
+export async function claimReminderSend(kind: string, sentOn: string): Promise<boolean> {
+  const { error } = await supabase().from("mymoneytracker_reminder_sends").insert({ kind, sent_on: sentOn });
+  if (!error) return true;
+  if (error.code === "23505") return false;
+  throw new Error(`Supabase could not record the reminder send: ${error.message}`);
+}
+
 /** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */
 export async function migrateSqliteIfNeeded(): Promise<void> {
   const path = join(process.cwd(), "data", "mymoneytracker.sqlite");

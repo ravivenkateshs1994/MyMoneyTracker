@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize } from "node:path";
+import { startCashReminderScheduler } from "./cashReminder";
 import { migrateSqliteIfNeeded } from "./db";
 import { loadEnv } from "./env";
 import { CONTENT_SECURITY_POLICY, handleApiRequest, SECURITY_HEADERS } from "./handler";
@@ -66,5 +67,6 @@ migrateSqliteIfNeeded()
   .finally(() => {
     server.listen(PORT, HOST, () => {
       process.stdout.write(`MyMoneyTracker is at http://${HOST}:${PORT} and stores your data in Supabase.\n`);
+      if (process.env.MMT_REMINDER_SCHEDULER !== "off") startCashReminderScheduler();
     });
   });

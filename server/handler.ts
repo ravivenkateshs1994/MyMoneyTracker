@@ -1,12 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { dayDistance, indiaDateString, startOfIndiaDay } from "../src/core/calendar";
+import { dayDistance, startOfIndiaDay } from "../src/core/calendar";
 import { CategoryCatalog } from "../src/core/category";
 import { normalizeLedger } from "../src/core/ledger";
 import { merchantKey } from "../src/core/merchant";
-import { displayPaise } from "../src/core/money";
 import { IngestionPipeline } from "../src/core/pipeline";
-import { cashWalletSummary, hasLoggedCashSpendOn } from "../src/core/planning";
 import {
   InMemoryMerchantCategoryStore,
   InMemoryOwnAccountRegistry,
@@ -27,14 +25,13 @@ import {
   verifySession,
 } from "./auth";
 import QRCode from "qrcode";
-import webPush from "web-push";
+import { runCashReminder } from "./cashReminder";
 import {
   bumpSessionVersion,
   createUser,
   deletePushSubscription,
   findUserByUsername,
   hasAnyUser,
-  listPushSubscriptions,
   readLedger,
   updateUserTotp,
   upsertPushSubscription,
@@ -126,14 +123,6 @@ async function authenticatedUser(req: IncomingMessage): Promise<UserRow | null> 
 }
 
 /** Configures Web Push from VAPID_* env vars. Returns false when push is not set up yet. */
-function configureWebPush(): boolean {
-  const publicKey = process.env.VAPID_PUBLIC_KEY?.trim() ?? "";
-  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim() ?? "";
-  if (!publicKey || !privateKey) return false;
-  webPush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || "mailto:you@example.com", publicKey, privateKey);
-  return true;
-}
-
 function clearSessionCookie(req: IncomingMessage): string {
   const secure = process.env.VERCEL === "1" || req.headers["x-forwarded-proto"] === "https";
   return `mmt_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure ? "; Secure" : ""}`;
@@ -440,66 +429,24 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
     if (url.pathname === "/api/cron/cash-reminder" && req.method === "GET") {
       const cronSecret = process.env.CRON_SECRET?.trim() ?? "";
-      if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
-        send(res, 401, { error: "Invalid cron secret." });
+      if (!cronSecret && process.env.VERCEL === "1") {
+        send(res, 503, { error: "Set CRON_SECRET in your environment variables to enable the reminder schedule." });
         return true;
       }
-      if (!configureWebPush()) {
-        send(res, 503, { error: "Push notifications are not configured on the server yet. Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY (see .env.example)." });
-        return true;
-      }
-      const state = await readLedger();
-      const force = url.searchParams.get("force") === "1";
-      const scheduled = state.settings.cashReminderTime ?? "20:00";
-      if (!force) {
-        const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
-        const nowMinutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
-        const [sh, sm] = scheduled.split(":").map(Number);
-        const targetMinutes = sh * 60 + sm;
-        const diff = Math.abs(nowMinutes - targetMinutes);
-        if (Math.min(diff, 1440 - diff) > 15) {
-          const nowIst = `${String(ist.getUTCHours()).padStart(2, "0")}:${String(ist.getUTCMinutes()).padStart(2, "0")}`;
-          send(res, 200, { ok: true, skipped: true, reason: "outside-scheduled-time", scheduled, nowIst });
+      if (cronSecret) {
+        const provided = Buffer.from(String(req.headers.authorization ?? ""));
+        const expected = Buffer.from(`Bearer ${cronSecret}`);
+        if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+          send(res, 401, { error: "Invalid cron secret." });
           return true;
         }
       }
-      const summary = cashWalletSummary(state.transactions, state.savingsStartingBalance?.asOfDate ?? null);
-      if (summary.unaccountedPaise <= 0) {
-        send(res, 200, { ok: true, skipped: true, reason: "nothing-unaccounted" });
+      const result = await runCashReminder({ force: url.searchParams.get("force") === "1" });
+      if (!result.ok) {
+        send(res, result.status, { error: result.error });
         return true;
       }
-      const todayYmd = indiaDateString(new Date().toISOString());
-      if (hasLoggedCashSpendOn(state.transactions, todayYmd)) {
-        send(res, 200, { ok: true, skipped: true, reason: "cash-logged-today" });
-        return true;
-      }
-      const subscriptions = await listPushSubscriptions();
-      if (subscriptions.length === 0) {
-        send(res, 200, { ok: true, skipped: true, reason: "no-subscribers" });
-        return true;
-      }
-      const payload = JSON.stringify({
-        title: "Any cash spends today?",
-        body: `${displayPaise(summary.unaccountedPaise)} of withdrawn cash is still unaccounted.`,
-        url: "/savings?add=cash",
-      });
-      let sent = 0;
-      let removed = 0;
-      for (const row of subscriptions) {
-        try {
-          await webPush.sendNotification(row.subscription as webPush.PushSubscription, payload);
-          sent += 1;
-        } catch (error) {
-          const status = (error as { statusCode?: number })?.statusCode;
-          if (status === 404 || status === 410) {
-            await deletePushSubscription(row.endpoint).catch(() => undefined);
-            removed += 1;
-          } else {
-            process.stderr.write(`Push send failed: ${error instanceof Error ? error.message : error}\n`);
-          }
-        }
-      }
-      send(res, 200, { ok: true, sent, removed, unaccountedPaise: summary.unaccountedPaise });
+      send(res, 200, result);
       return true;
     }
 
