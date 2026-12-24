@@ -2,7 +2,7 @@ import webPush from "web-push";
 import { indiaDateString } from "../src/core/calendar";
 import { displayPaise } from "../src/core/money";
 import { cashWalletSummary, hasLoggedCashSpendOn } from "../src/core/planning";
-import { claimReminderSend, deletePushSubscription, listPushSubscriptions, readLedger } from "./db";
+import { claimReminderSend, clearReminderSend, deletePushSubscription, listPushSubscriptions, readLedger } from "./db";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 export const DEFAULT_REMINDER_TIME = "20:00";
@@ -55,6 +55,13 @@ async function claimToday(ymd: string): Promise<boolean> {
     memoryClaims.add(key);
     return true;
   }
+}
+
+/** Allows today's reminder to fire again if the user changes their reminder time after it already ran. */
+export async function resetCashReminderToday(now = new Date()): Promise<void> {
+  const { ymd } = istClock(now);
+  memoryClaims.delete(`${REMINDER_KIND}:${ymd}`);
+  await clearReminderSend(REMINDER_KIND, ymd).catch(() => undefined);
 }
 
 /** Safe to call as often as every minute: sends at most once per IST day, at or after the chosen time. */

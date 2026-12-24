@@ -243,6 +243,15 @@ export async function claimReminderSend(kind: string, sentOn: string): Promise<b
   throw new Error(`Supabase could not record the reminder send: ${error.message}`);
 }
 
+export async function clearReminderSend(kind: string, sentOn: string): Promise<void> {
+  const { error } = await supabase()
+    .from("mymoneytracker_reminder_sends")
+    .delete()
+    .eq("kind", kind)
+    .eq("sent_on", sentOn);
+  if (error) throw new Error(`Supabase could not clear the reminder send: ${error.message}`);
+}
+
 /** Copies an old local SQLite ledger into Supabase once, if Supabase is still empty. */
 export async function migrateSqliteIfNeeded(): Promise<void> {
   const path = join(process.cwd(), "data", "mymoneytracker.sqlite");

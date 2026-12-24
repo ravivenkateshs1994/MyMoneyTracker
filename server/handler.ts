@@ -25,7 +25,7 @@ import {
   verifySession,
 } from "./auth";
 import QRCode from "qrcode";
-import { runCashReminder } from "./cashReminder";
+import { DEFAULT_REMINDER_TIME, resetCashReminderToday, runCashReminder } from "./cashReminder";
 import {
   bumpSessionVersion,
   createUser,
@@ -383,7 +383,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       const incoming = normalizeLedger((await readJsonBody(req)) as PersonalLedgerState);
+      const previous = await readLedger().catch(() => null);
       await writeLedger(incoming);
+      const prevTime = previous?.settings.cashReminderTime ?? DEFAULT_REMINDER_TIME;
+      const nextTime = incoming.settings.cashReminderTime ?? DEFAULT_REMINDER_TIME;
+      if (previous && prevTime !== nextTime) {
+        await resetCashReminderToday();
+      }
       send(res, 200, { ok: true });
       return true;
     }
