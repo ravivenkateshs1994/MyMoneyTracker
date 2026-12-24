@@ -8,7 +8,7 @@
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
-select vault.create_secret('YOUR_CRON_SECRET', 'mmt_cron_secret')
+select vault.create_secret('pVs2M_3bISnKVQPGSHcARr469dbJBz0A66WFqvQ9Mb8', 'mmt_cron_secret')
 where not exists (select 1 from vault.secrets where name = 'mmt_cron_secret');
 
 select cron.unschedule('mmt-cash-reminder')

@@ -2382,7 +2382,9 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
   const [date, setDate] = useState(defaultDate);
   const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
   const [error, setError] = useState("");
-  const categories = session.state.categories.filter((item) => item.group === "consumption" || item.isCustom);
+  const categories = session.state.categories.filter(
+    (item) => item.group === "consumption" || item.id === CategoryID.cashWithdrawal || item.isCustom,
+  );
 
   const save = async () => {
     const paise = parsePaise(amount);
@@ -2391,12 +2393,13 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
     const parsed = yyyy && mm && dd ? parseBankDate(`${dd}-${mm}-${yyyy}`) : parseBankDate(date);
     if (!parsed) { setError("Pick a valid date."); return; }
     setError("");
+    const isWithdrawal = categoryID === CategoryID.cashWithdrawal;
     session.addManual({
       amountPaise: paise,
       currencyCode: "INR",
-      merchant: merchant.trim() || "Payment",
+      merchant: merchant.trim() || (isWithdrawal ? "ATM withdrawal" : "Payment"),
       categoryID,
-      transactionType: type,
+      transactionType: isWithdrawal ? "Transfer" : type,
       paymentMethod: method,
       cardLast4: method === "Credit Card" ? cardLast4 : null,
       transactionDate: parsed,
