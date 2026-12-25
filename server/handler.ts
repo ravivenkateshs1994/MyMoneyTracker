@@ -496,14 +496,15 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "Invalid ingest token." });
         return true;
       }
-      const body = (await readJsonBody(req)) as { text?: string; maxAmountRupees?: number };
+      const body = (await readJsonBody(req)) as { text?: string; sender?: string; maxAmountRupees?: number };
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text) {
         send(res, 400, { error: "Missing 'text' in request body." });
         return true;
       }
       const state = await readLedger();
-      const parsed = parseIngestText(text, state.categories, undefined, state.creditCards, state.merchantCorrections);
+      const sender = typeof body.sender === "string" ? body.sender.slice(0, 200) : null;
+      const parsed = parseIngestText(text, state.categories, undefined, state.creditCards, state.merchantCorrections, sender);
       if (!parsed) {
         send(res, 422, { error: "Could not parse an amount/payment from the message." });
         return true;

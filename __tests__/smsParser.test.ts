@@ -88,6 +88,27 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.categoryID).toBe(CategoryID.food);
   });
 
+  test("does not use an amount as the merchant when the message lacks a store name", () => {
+    const parsed = parseIngestText(
+      "Rs. 450.00 debited from A/c XX1234 on 22-12-26 to 500 via UPI.",
+      categories,
+    );
+    expect(parsed?.merchant).toBe("UPI Payment");
+    expect(parsed?.merchant).not.toMatch(/^\d+(?:\.\d+)?$/);
+  });
+
+  test("uses a meaningful email sender identity when the alert omits the merchant", () => {
+    const parsed = parseIngestText(
+      "INR 250.00 debited on 25-Dec-2026",
+      categories,
+      undefined,
+      [],
+      [],
+      "Sweetgreen <no-reply@sweetgreen.com>",
+    );
+    expect(parsed?.merchant).toBe("Sweetgreen");
+  });
+
   test("parses ICICI debit card alert email as savings account (Debit Card, no card link)", () => {
     // Subject is prepended by gmail-ingest.gs; the saved-card list even
     // contains the same last-4 digits — the debit card subject must still win.

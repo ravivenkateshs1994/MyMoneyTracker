@@ -76,14 +76,39 @@ function cleanMerchant(raw: string): string {
     .slice(0, 64);
 }
 
-function extractMerchant(text: string, fallback = "Bank Alert"): string {
+function merchantFromIdentity(identity: string | null): string | null {
+  if (!identity) return null;
+  const displayName = identity.match(/^\s*"?([^"<]+?)"?\s*<[^>]+>\s*$/)?.[1]?.trim() ?? "";
+  const address = identity.match(/[\w.+-]+@([\w.-]+)/)?.[1] ?? "";
+  const candidate =
+    displayName ||
+    (address
+      ? (() => {
+          const labels = address.toLowerCase().split(".");
+          return labels.length >= 3 && labels.at(-2) === "co" ? labels.at(-3) ?? "" : labels.at(-2) ?? "";
+        })()
+      : "");
+  const cleaned = cleanMerchant(candidate);
+  if (
+    cleaned.length < 2 ||
+    /^(?:bank|alert|alerts|notification|notifications|noreply|no-reply|transaction|payment|customer|support|service)$/i.test(cleaned) ||
+    /\b(bank|alert|notification|transaction|customer|support|service)\b/i.test(cleaned) ||
+    /^\d+$/.test(cleaned)
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
+function extractMerchant(text: string, fallback = "Bank Alert", identity: string | null = null): string {
   const patterns = [
     /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
     /\bInfo\s*:\s*([^\n.;]{2,64})/i,
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
     /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
   ];
-  const reject = /^(a\/c|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|\d+(?::\d{2}){0,2}(?:\s*(?:am|pm))?)$/i;
+  const reject =
+    /^(a\/c(?:\s+xx?\d+)?|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|(?:rs\.?|inr|₹)?\s*[\d,]+(?:\.\d{1,2})?|\d+(?::\d{2}){0,2}(?:\s*(?:am|pm))?)$/i;
   // Subjects like "Transaction alert for your ICICI Bank debit card" must not
   // be mistaken for the merchant — keep scanning for the real "at <merchant>".
   const junk = /icici\s+bank|debit\s+card|credit\s+card|dear\s+customer|^your\b/i;
@@ -97,7 +122,7 @@ function extractMerchant(text: string, fallback = "Bank Alert"): string {
       }
     }
   }
-  return fallback;
+  return merchantFromIdentity(identity) ?? fallback;
 }
 
 function extractTime(text: string): { hour: number; minute: number; second: number } | null {
@@ -140,6 +165,7 @@ export function parseIngestText(
   referenceIso = nowIso(),
   cards: Array<{ last4: string }> = [],
   corrections: Array<{ merchantKey: string; categoryID: string }> = [],
+  emailIdentity: string | null = null,
 ): ParsedIngestPayment | null {
   const text = rawText.replace(/\s+/g, " ").trim();
   if (!text) return null;
@@ -178,7 +204,7 @@ export function parseIngestText(
     const paymentMethod: PaymentMethod = matchedCard ? "Credit Card" : detectedMethod;
     const merchant = isCardPaymentReceived
       ? "Credit card payment"
-      : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment");
+      : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment", emailIdentity);
     const transactionDate = extractDate(text, referenceIso);
     const byMerchant = classifyMerchant(merchant, catalog, learnedCategoryID);
     const classified = byMerchant.isCertain ? byMerchant : classifyMerchant(`${merchant} ${text}`, catalog, learnedCategoryID);
