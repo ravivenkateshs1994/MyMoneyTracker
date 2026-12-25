@@ -39,6 +39,7 @@ import {
   type UserRow,
 } from "./db";
 import { loadEnv } from "./env";
+import { enrichDuplicateTransaction, findIngestDuplicate } from "./ingestMatch";
 import { parseIngestText } from "./smsParser";
 import { AuthThrottle, lockedMessage } from "./throttle";
 import { generateTotpSecret, totpOtpAuthUri, verifyTotpCode } from "./totp";
@@ -487,24 +488,15 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 200, { ok: true, added: false, skipped: true, reason: `Above ₹${body.maxAmountRupees}`, transaction: parsed });
         return true;
       }
-      const dayKey = startOfIndiaDay(parsed.transactionDate);
-      const parsedKey = merchantKey(parsed.merchant);
-      const duplicate = state.transactions.some((txn) => {
-        if (txn.amountPaise !== parsed.amountPaise) return false;
-        const sameDay = startOfIndiaDay(txn.transactionDate) === dayKey;
-        const nearDay = Math.abs(dayDistance(txn.transactionDate, parsed.transactionDate)) <= 1;
-        if (!nearDay) return false;
-        const existingKey = merchantKey(txn.merchant);
-        const merchantMatches =
-          existingKey === parsedKey ||
-          (existingKey.length >= 4 && parsedKey.includes(existingKey)) ||
-          (parsedKey.length >= 4 && existingKey.includes(parsedKey));
-        if (merchantMatches) return true;
-        if (sameDay && parsed.cardLast4 && txn.cardLast4 === parsed.cardLast4) return true;
-        if (sameDay && txn.source === "statement" && txn.paymentMethod === parsed.paymentMethod) return true;
-        return false;
-      });
-      if (duplicate) {
+      const existingDuplicate = findIngestDuplicate(state.transactions, parsed);
+      if (existingDuplicate) {
+        const enriched = enrichDuplicateTransaction(existingDuplicate, parsed);
+        if (enriched) {
+          const updatedTransactions = state.transactions.map((txn) => (txn.id === existingDuplicate.id ? enriched : txn));
+          await writeLedger({ ...state, transactions: updatedTransactions });
+          send(res, 200, { ok: true, added: false, duplicate: true, enriched: true, transaction: enriched });
+          return true;
+        }
         send(res, 200, { ok: true, added: false, duplicate: true, transaction: parsed });
         return true;
       }

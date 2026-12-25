@@ -1,4 +1,4 @@
-import { nowIso } from "../src/core/calendar";
+import { indiaParts, nowIso } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { parseBankDate } from "../src/core/dateParser";
 import { parsePaise } from "../src/core/money";
@@ -83,7 +83,7 @@ function extractMerchant(text: string, fallback = "Bank Alert"): string {
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
     /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
   ];
-  const reject = /^(a\/c|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|\d{1,2}:\d{2}(?::\d{2})?)$/i;
+  const reject = /^(a\/c|acct|account|card|xx\d+|your\s+a\/c|a\s+transaction|transaction|\d+(?::\d{2}){0,2}(?:\s*(?:am|pm))?)$/i;
   // Subjects like "Transaction alert for your ICICI Bank debit card" must not
   // be mistaken for the merchant — keep scanning for the real "at <merchant>".
   const junk = /icici\s+bank|debit\s+card|credit\s+card|dear\s+customer|^your\b/i;
@@ -100,18 +100,38 @@ function extractMerchant(text: string, fallback = "Bank Alert"): string {
   return fallback;
 }
 
+function extractTime(text: string): { hour: number; minute: number; second: number } | null {
+  const match = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*(am|pm)?\b/i);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const second = match[3] ? Number(match[3]) : 0;
+  const meridiem = match[4]?.toLowerCase();
+  if (meridiem === "pm" && hour < 12) hour += 12;
+  else if (meridiem === "am" && hour === 12) hour = 0;
+  else if (meridiem && hour > 12) return null;
+  return { hour, minute, second };
+}
+
+function withIndiaTime(dateIso: string, time: { hour: number; minute: number; second: number } | null): string {
+  if (!time) return dateIso;
+  const p = indiaParts(dateIso);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day, time.hour, time.minute, time.second) - 5.5 * 60 * 60 * 1000).toISOString();
+}
+
 function extractDate(text: string, fallbackIso: string): string {
+  const time = extractTime(text);
   const dmy = text.match(/\b(\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}[- ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[- ]\d{2,4})\b/i);
   if (dmy?.[1]) {
     const parsed = parseBankDate(dmy[1]);
-    if (parsed) return parsed;
+    if (parsed) return withIndiaTime(parsed, time);
   }
   const mdy = text.match(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\s+(\d{1,2}),?\s+(\d{4})\b/i);
   if (mdy) {
     const parsed = parseBankDate(`${mdy[2]}-${mdy[1]}-${mdy[3]}`);
-    if (parsed) return parsed;
+    if (parsed) return withIndiaTime(parsed, time);
   }
-  return fallbackIso;
+  return time ? withIndiaTime(fallbackIso, time) : fallbackIso;
 }
 
 export function parseIngestText(

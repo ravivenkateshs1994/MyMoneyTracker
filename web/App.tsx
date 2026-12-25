@@ -5,7 +5,7 @@ import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } fro
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
 import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
-import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, summarizeMonth } from "../src/core/planning";
+import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
 import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
@@ -1478,6 +1478,50 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   );
 }
 
+function CashSplitBar({
+  cashInPaise,
+  loggedPaise,
+  unaccountedPaise,
+  loggedPct,
+}: {
+  cashInPaise: number;
+  loggedPaise: number;
+  unaccountedPaise: number;
+  loggedPct: number;
+}) {
+  const allLogged = unaccountedPaise <= 0;
+  const noWithdrawals = cashInPaise <= 0;
+  // Keep a sliver of a non-zero segment visible so a small share never disappears.
+  const loggedWidth = allLogged ? 100 : loggedPaise > 0 ? Math.max(4, Math.min(96, loggedPct)) : 0;
+  const status = noWithdrawals
+    ? `${displayPaise(loggedPaise)} spent from cash on hand — no withdrawals tracked`
+    : allLogged
+      ? "Every rupee withdrawn is accounted for"
+      : loggedPaise <= 0
+        ? `Nothing logged yet — where did ${displayPaise(unaccountedPaise)} go?`
+        : loggedPct >= 75
+          ? `Almost there — just ${displayPaise(unaccountedPaise)} left to log`
+          : `${loggedPct}% logged · ${displayPaise(unaccountedPaise)} still in your pocket?`;
+
+  return (
+    <div className="cash-split">
+      <div
+        className="cash-split-bar"
+        role="img"
+        aria-label={`Of ${displayPaise(cashInPaise)} withdrawn, ${displayPaise(loggedPaise)} logged and ${displayPaise(unaccountedPaise)} unaccounted`}
+      >
+        {loggedWidth > 0 ? <span className="cash-split-logged" style={{ width: `${loggedWidth}%` }} /> : null}
+        {!allLogged ? <span className="cash-split-open" style={{ width: `${100 - loggedWidth}%` }} /> : null}
+      </div>
+      <div className="cash-split-legend">
+        <span><i className="dot logged" /> Logged</span>
+        <span><i className="dot open" /> Unaccounted</span>
+      </div>
+      <p className={`cash-split-status ${allLogged ? "done" : loggedPaise <= 0 ? "idle" : ""}`}>{status}</p>
+    </div>
+  );
+}
+
 function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddCash: () => void }) {
   const [offset, setOffset] = useState(0);
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
@@ -1506,6 +1550,21 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
   const salaryCycles = buildSalaryCycleHistory(savingsTransactions, nowIso(), session.state.settings.salaryDay ?? 28, 4);
   const activeCycle = salaryCycles[0] ?? null;
   const cashWallet = cashWalletSummary(savingsTransactions, session.state.savingsStartingBalance?.asOfDate ?? null);
+  const savingsBal = session.savingsBalanceAvailable();
+  const upcomingCardBillsPaise = session.state.creditCards.reduce((sum, card) => {
+    const st = session.cardStatus(card);
+    return sum + (st.outstandingPaise ?? 0);
+  }, 0);
+  const runway =
+    inProgress && savingsBal != null
+      ? computeSalaryRunway({
+          availableBalancePaise: savingsBal.availablePaise,
+          transactions: savingsTransactions,
+          asOfIso: nowIso(),
+          upcomingBillsPaise: upcomingCardBillsPaise,
+          fallbackSalaryDay: session.state.settings.salaryDay ?? 28,
+        })
+      : null;
   return (
     <>
       <p className="eyebrow">Savings account pace, not just a score</p>
@@ -1609,6 +1668,50 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
           ) : null}
         </div>
       ) : null}
+      {runway ? (
+        <div className="card ins-card">
+          <div className="split ins-salary-head">
+            <div>
+              <h2>Runway to salary day</h2>
+              <p className="ins-sub" style={{ marginBottom: 0 }}>
+                {runway.daysLeft} {runway.daysLeft === 1 ? "day" : "days"} until {runway.nextSalaryDate}
+                {runway.upcomingBillsPaise > 0 ? ` · includes ${displayPaise(runway.upcomingBillsPaise)} in card bills` : ""}
+              </p>
+            </div>
+            <span className={`pill ${runway.status === "shortfall" ? "clay" : runway.status === "tight" ? "amber" : "sage"}`}>
+              {runway.status === "shortfall"
+                ? runway.daysUntilZero != null
+                  ? `Runs low in ${runway.daysUntilZero}d`
+                  : "Shortfall"
+                : runway.status === "tight"
+                  ? "Tight buffer"
+                  : "On track"}
+            </span>
+          </div>
+          <div className="ins-salary-stats">
+            <div className="ins-salary-stat">
+              <small>Safe / day</small>
+              <strong>{displayPaise(runway.safeDailyPaise)}</strong>
+            </div>
+            <div className="ins-salary-stat">
+              <small>Current pace</small>
+              <strong>{displayPaise(runway.dailyPacePaise)}/d</strong>
+            </div>
+            <div className={`ins-salary-stat ${runway.projectedEndBalancePaise < 0 ? "amber" : "sage"}`}>
+              <small>Projected on payday</small>
+              <strong>
+                {runway.projectedEndBalancePaise < 0 ? "−" : ""}
+                {displayPaise(Math.abs(runway.projectedEndBalancePaise))}
+              </strong>
+            </div>
+          </div>
+          <p className="ins-sub" style={{ margin: "10px 0 0" }}>
+            {runway.status === "shortfall"
+              ? `At ${displayPaise(runway.dailyPacePaise)}/day, you'd be short by ${displayPaise(Math.abs(runway.projectedEndBalancePaise))} before payday. Trim ~${displayPaise(Math.max(0, runway.dailyPacePaise - runway.safeDailyPaise))}/day to stay positive.`
+              : `Keeping daily spends under ${displayPaise(runway.safeDailyPaise)}/day leaves you positive through ${runway.nextSalaryDate}.`}
+          </p>
+        </div>
+      ) : null}
       {cashWallet.hasCash ? (
         <div className="card ins-card ins-cash-card">
           <div className="split ins-salary-head">
@@ -1632,15 +1735,12 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
               <strong>{displayPaise(cashWallet.unaccountedPaise)}</strong>
             </div>
           </div>
-          <div className="ins-salary-bar-wrap">
-            <div className="ins-salary-bar ins-cash-bar">
-              <span style={{ width: `${cashWallet.loggedPct}%` }} />
-            </div>
-            <div className="ins-salary-bar-meta">
-              <span>{cashWallet.loggedPct}% logged</span>
-              <span>{displayPaise(cashWallet.unaccountedPaise)} still unaccounted</span>
-            </div>
-          </div>
+          <CashSplitBar
+            cashInPaise={cashWallet.cashInPaise}
+            loggedPaise={cashWallet.loggedPaise}
+            unaccountedPaise={cashWallet.unaccountedPaise}
+            loggedPct={cashWallet.loggedPct}
+          />
         </div>
       ) : null}
       <div className="screen-grid insights-grid">

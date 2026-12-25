@@ -614,7 +614,101 @@ export function hasLoggedCashSpendOn(transactions: Transaction[], indiaDateYmd: 
   );
 }
 
-/** Auto-detects the latest salary/income credit India date (YYYY-MM-DD) on or before `asOfIso`. */
+export interface SalaryRunwayForecast {
+  nextSalaryDate: string;
+  daysLeft: number;
+  availableBalancePaise: number;
+  upcomingBillsPaise: number;
+  dailyPacePaise: number;
+  safeDailyPaise: number;
+  projectedEndBalancePaise: number;
+  daysUntilZero: number | null;
+  status: "comfortable" | "tight" | "shortfall";
+}
+
+function addDaysYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+function diffDaysYmd(fromYmd: string, toYmd: string): number {
+  const [fy, fm, fd] = fromYmd.split("-").map(Number);
+  const [ty, tm, td] = toYmd.split("-").map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
+}
+
+/**
+ * Forecasts savings-account runway until the next predicted salary credit,
+ * factoring in current available balance, upcoming card bills due before payday,
+ * and recent daily spending pace.
+ */
+export function computeSalaryRunway(input: {
+  availableBalancePaise: number;
+  transactions: Transaction[];
+  asOfIso: string;
+  upcomingBillsPaise?: number;
+  fallbackSalaryDay?: number;
+}): SalaryRunwayForecast {
+  const today = indiaDateString(input.asOfIso);
+  const [ty, tm, td] = today.split("-").map(Number);
+  const latestSalary = detectLatestSalaryDate(input.transactions, input.asOfIso);
+  const salaryDay = latestSalary
+    ? Math.min(28, Math.max(1, Number(latestSalary.slice(8, 10))))
+    : Math.min(28, Math.max(1, Math.trunc(input.fallbackSalaryDay ?? 28)));
+
+  let nextY = ty;
+  let nextM = tm;
+  if (td >= salaryDay) {
+    nextM += 1;
+    if (nextM > 12) {
+      nextM = 1;
+      nextY += 1;
+    }
+  }
+  const nextSalaryDate = `${nextY}-${String(nextM).padStart(2, "0")}-${String(salaryDay).padStart(2, "0")}`;
+  const daysLeft = Math.max(1, diffDaysYmd(today, nextSalaryDate));
+
+  // Measure daily pace from the active salary cycle (at least 3 days) or last 14 days.
+  const cycleStart = latestSalary && diffDaysYmd(latestSalary, today) >= 2 ? latestSalary : addDaysYmd(today, -13);
+  const elapsedDays = Math.max(1, diffDaysYmd(cycleStart, today) + 1);
+  let spentPaise = 0;
+  for (const txn of input.transactions) {
+    if (!affectsTotals(txn)) continue;
+    const d = indiaDateString(txn.transactionDate);
+    if (d < cycleStart || d > today) continue;
+    if (txn.flags.countsAsConsumptionExpense) spentPaise = saturatingAdd(spentPaise, txn.amountPaise);
+    else if (txn.flags.reducesConsumptionExpense) spentPaise = Math.max(0, spentPaise - txn.amountPaise);
+  }
+  const dailyPacePaise = Math.round(spentPaise / elapsedDays);
+  const upcomingBillsPaise = Math.max(0, Math.trunc(input.upcomingBillsPaise ?? 0));
+  const afterBillsPaise = input.availableBalancePaise - upcomingBillsPaise;
+  const projectedEndBalancePaise = afterBillsPaise - dailyPacePaise * daysLeft;
+  const safeDailyPaise = Math.max(0, Math.floor(afterBillsPaise / daysLeft));
+  const daysUntilZero =
+    projectedEndBalancePaise < 0 && dailyPacePaise > 0
+      ? Math.max(0, Math.floor(afterBillsPaise / dailyPacePaise))
+      : null;
+
+  const status: SalaryRunwayForecast["status"] =
+    projectedEndBalancePaise < 0
+      ? "shortfall"
+      : projectedEndBalancePaise < Math.max(500_000, Math.round(input.availableBalancePaise * 0.1))
+        ? "tight"
+        : "comfortable";
+
+  return {
+    nextSalaryDate,
+    daysLeft,
+    availableBalancePaise: input.availableBalancePaise,
+    upcomingBillsPaise,
+    dailyPacePaise,
+    safeDailyPaise,
+    projectedEndBalancePaise,
+    daysUntilZero,
+    status,
+  };
+}
 export function detectLatestSalaryDate(transactions: Transaction[], asOfIso: string): string | null {
   const today = indiaDateString(asOfIso);
   const incomes = transactions.filter((txn) => isSalaryCandidate(txn) && indiaDateString(txn.transactionDate) <= today);
