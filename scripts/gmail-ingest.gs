@@ -53,7 +53,10 @@ function syncBankEmails() {
         continue;
       }
 
-      const payload = { text: subject ? subject + "\n" + body : body };
+      const payload = {
+        text: subject ? subject + "\n" + body : body,
+        sender: msg.getFrom() || "",
+      };
       if (MAX_AMOUNT_RUPEES != null) payload.maxAmountRupees = MAX_AMOUNT_RUPEES;
 
       const res = UrlFetchApp.fetch(INGEST_URL, {
