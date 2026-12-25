@@ -3711,7 +3711,7 @@ function IosTimeWheel({ value, onChange }: { value: string; onChange: (next: str
 }
 
 function CashReminderToggle({ session, refresh }: { session: LedgerSession; refresh: () => void }) {
-  const [enabled, setEnabled] = useState(false);
+  const [deviceSubscribed, setDeviceSubscribed] = useState(false);
   const [supported, setSupported] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -3720,12 +3720,13 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
   const [savingTime, setSavingTime] = useState(false);
   const reminderTime = session.state.settings.cashReminderTime ?? "20:00";
   const timeLabel = formatReminderTime(reminderTime);
+  const enabled = session.state.settings.cashReminderEnabled ?? deviceSubscribed;
 
   useEffect(() => {
     pushStatus()
       .then((status) => {
         setSupported(status.supported);
-        setEnabled(status.subscribed);
+        setDeviceSubscribed(status.subscribed);
       })
       .catch(() => setSupported(false));
   }, []);
@@ -3736,16 +3737,36 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
     setEditingTime(false);
     try {
       if (checked) {
-        await subscribePush();
-        setEnabled(true);
-        setMessage(`Daily cash reminder on — we'll nudge you at ${timeLabel} IST when withdrawn cash is still unaccounted.`);
+        if (supported && !deviceSubscribed) {
+          await subscribePush();
+          setDeviceSubscribed(true);
+        }
+        session.setCashReminderEnabled(true);
+        refresh();
+        await session.persist();
+        setMessage(`Daily cash reminder on for all devices — we'll nudge you at ${timeLabel} IST when withdrawn cash is still unaccounted.`);
       } else {
-        await unsubscribePush();
-        setEnabled(false);
-        setMessage("Daily cash reminder off.");
+        session.setCashReminderEnabled(false);
+        refresh();
+        await session.persist();
+        setMessage("Daily cash reminder off across all devices.");
       }
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "Could not change the cash reminder.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onEnableThisDevice = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await subscribePush();
+      setDeviceSubscribed(true);
+      setMessage("This device will now receive daily cash reminders.");
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Could not enable notifications on this device.");
     } finally {
       setBusy(false);
     }
@@ -3786,10 +3807,18 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
         <input
           type="checkbox"
           checked={enabled}
-          disabled={!supported || busy}
+          disabled={busy}
           onChange={(event) => void onToggle(event.target.checked)}
         />
       </label>
+      {enabled && supported && !deviceSubscribed ? (
+        <div className="cash-time-row" style={{ marginTop: 8 }}>
+          <span className="caption">This device isn't subscribed yet.</span>
+          <button type="button" className="cash-time-link" disabled={busy} onClick={() => void onEnableThisDevice()}>
+            Enable on this device
+          </button>
+        </div>
+      ) : null}
       <div className="settings-field" style={{ marginTop: 10 }}>
         <label>Reminder time (IST)</label>
         {editingTime ? (

@@ -74,6 +74,9 @@ export async function runCashReminder({ force = false, now = new Date() }: { for
     };
   }
   const state = await readLedger();
+  if (!force && state.settings.cashReminderEnabled === false) {
+    return { ok: true, skipped: true, reason: "disabled" };
+  }
   const scheduled = state.settings.cashReminderTime ?? DEFAULT_REMINDER_TIME;
   const clock = istClock(now);
   if (!force && !reminderDue(clock.minutes, scheduled)) {

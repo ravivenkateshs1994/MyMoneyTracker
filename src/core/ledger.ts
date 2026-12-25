@@ -81,6 +81,10 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
       ...base.settings,
       ...state.settings,
       salaryDay: normalizeSalaryDay(state.settings?.salaryDay),
+      cashReminderEnabled:
+        typeof state.settings?.cashReminderEnabled === "boolean"
+          ? state.settings.cashReminderEnabled
+          : undefined,
       cashReminderTime:
         typeof state.settings?.cashReminderTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(state.settings.cashReminderTime)
           ? state.settings.cashReminderTime
