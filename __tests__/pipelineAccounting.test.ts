@@ -255,6 +255,32 @@ describe("Pipeline accounting", () => {
     );
   });
 
+  test("same-amount transactions at different times on the same day are not duplicates", () => {
+    const world = new TestWorld();
+    const original = confirmedOutcome(
+      world.add({
+        amountPaise: 25_000,
+        merchant: "Swiggy",
+        categoryID: CategoryID.food,
+        transactionType: "Expense",
+        paymentMethod: "UPI",
+        transactionDate: "2026-12-21T06:30:00.000Z",
+      }),
+    );
+    const later = world.add({
+      amountPaise: 25_000,
+      merchant: "Swiggy",
+      categoryID: CategoryID.food,
+      transactionType: "Expense",
+      paymentMethod: "UPI",
+      transactionDate: "2026-12-21T07:30:00.000Z",
+    });
+
+    expect(later.kind).toBe("confirmed");
+    expect(world.repository.all()).toHaveLength(2);
+    expect(original.transactionDate).toBe("2026-12-21T06:30:00.000Z");
+  });
+
   test("duplicates, learning, and account last-four", () => {
     const world = new TestWorld();
     const original = confirmedOutcome(
@@ -274,7 +300,6 @@ describe("Pipeline accounting", () => {
     expect(second.kind).toBe("duplicate");
     if (second.kind === "duplicate") expect(second.existingID).toBe(original.id);
     expect(world.confirmedCount()).toBe(1);
-
     confirmedOutcome(
       world.add({
         amountPaise: 25_000,

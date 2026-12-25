@@ -22,6 +22,10 @@ function sameDay(lhs: string, rhs: string): boolean {
   return dayDistance(lhs, rhs) === 0;
 }
 
+function sameDayAndMinute(lhs: string, rhs: string): boolean {
+  return sameDay(lhs, rhs) && Math.floor(Date.parse(lhs) / 60_000) === Math.floor(Date.parse(rhs) / 60_000);
+}
+
 function sameOrAdjacentDay(lhs: string, rhs: string): boolean {
   return Math.abs(dayDistance(lhs, rhs)) <= 1;
 }
@@ -72,7 +76,7 @@ export function findDuplicate(candidate: Transaction, existing: Transaction[]): 
     if (other.paymentMethod !== candidate.paymentMethod) return false;
     if (other.direction !== candidate.direction) return false;
     if (merchantKey(other.merchant) !== candidateKey) return false;
-    if (!sameDay(candidate.transactionDate, other.transactionDate)) return false;
+    if (!sameDayAndMinute(candidate.transactionDate, other.transactionDate)) return false;
     const left = normalized(candidate.bankReferenceID);
     const right = normalized(other.bankReferenceID);
     if (left && right && left !== right) return false;
