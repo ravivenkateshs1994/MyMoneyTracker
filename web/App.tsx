@@ -17,7 +17,7 @@ import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { LIQUID_GLASS_PREF_KEY } from "../src/client/storage";
 import { colorForCategory } from "../src/client/theme";
-import { disableMfa, enableMfa, localStatus, lockApp, loginUser, pushStatus, registerUser, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
+import { disableMfa, enableMfa, localStatus, lockApp, loginUser, pushStatus, registerUser, resetPasswordWithMfa, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
@@ -583,6 +583,8 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
   const [confirm, setConfirm] = useState("");
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [notice, setNotice] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const otpRef = useRef<HTMLInputElement>(null);
@@ -675,9 +677,70 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
     );
   }
 
+  const submitReset = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setMessage("");
+    if (password !== confirm) { setMessage("The two passwords do not match."); return; }
+    setBusy(true);
+    try {
+      await resetPasswordWithMfa(username, mfaCode, password);
+      setResetting(false);
+      setPassword("");
+      setConfirm("");
+      setMfaCode("");
+      setNotice("Password updated. Sign in with your new password.");
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Password reset failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (resetting) {
+    return (
+      <Gate>
+        <h1>Reset password.</h1>
+        <p>Enter your username, your 6-digit MFA authenticator code, and a new password.</p>
+        <form onSubmit={(event) => void submitReset(event)}>
+          <Field label="Username">
+            <input autoFocus autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
+          </Field>
+          <Field label="Authenticator code (MFA required)">
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={mfaCode}
+              onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="6-digit code"
+            />
+          </Field>
+          <Field label="New password">
+            <input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 10 characters" />
+          </Field>
+          <Field label="Repeat new password">
+            <input type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat new password" />
+          </Field>
+          {message ? <p className="warn" role="alert">{message}</p> : null}
+          <button type="submit" className="primary" disabled={busy}>Update password</button>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ marginTop: 8 }}
+            onClick={() => { setResetting(false); setPassword(""); setConfirm(""); setMfaCode(""); setMessage(""); }}
+          >
+            Back to sign in
+          </button>
+        </form>
+      </Gate>
+    );
+  }
+
   return (
     <Gate>
       <h1>{mode === "register" ? "Create your login." : "Sign in."}</h1>
+      {notice ? <p className="settings-msg" style={{ marginTop: 0, marginBottom: 12 }}>{notice}</p> : null}
       <form onSubmit={(event) => void submitAuth(event)}>
         <Field label="Username">
           <input autoFocus autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
@@ -694,6 +757,17 @@ function AuthScreen({ mode, onDone }: { mode: "register" | "login"; onDone: () =
         <button type="submit" className="primary" disabled={busy}>
           {mode === "register" ? "Create user and continue" : "Sign in"}
         </button>
+        {mode === "login" ? (
+          <div style={{ marginTop: 12, textAlign: "center" }}>
+            <button
+              type="button"
+              className="cash-time-link"
+              onClick={() => { setResetting(true); setPassword(""); setConfirm(""); setMfaCode(""); setMessage(""); setNotice(""); }}
+            >
+              Forgot password?
+            </button>
+          </div>
+        ) : null}
       </form>
     </Gate>
   );
@@ -3778,6 +3852,20 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
     }
   };
 
+  const onUnsubscribeThisDevice = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await unsubscribePush();
+      setDeviceSubscribed(false);
+      setMessage("Unsubscribed this device only. Other subscribed devices will still receive reminders.");
+    } catch (reason) {
+      setMessage(reason instanceof Error ? reason.message : "Could not unsubscribe this device.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onSaveTime = async () => {
     setSavingTime(true);
     setMessage("");
@@ -3817,12 +3905,23 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
           onChange={(event) => void onToggle(event.target.checked)}
         />
       </label>
-      {enabled && supported && !deviceSubscribed ? (
+      {enabled && supported ? (
         <div className="cash-time-row" style={{ marginTop: 8 }}>
-          <span className="caption">This device isn't subscribed yet.</span>
-          <button type="button" className="cash-time-link" disabled={busy} onClick={() => void onEnableThisDevice()}>
-            Enable on this device
-          </button>
+          {deviceSubscribed ? (
+            <>
+              <span className="caption">This device is subscribed.</span>
+              <button type="button" className="cash-time-link" disabled={busy} onClick={() => void onUnsubscribeThisDevice()}>
+                Unsubscribe this device
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="caption">This device isn't subscribed yet.</span>
+              <button type="button" className="cash-time-link" disabled={busy} onClick={() => void onEnableThisDevice()}>
+                Enable on this device
+              </button>
+            </>
+          )}
         </div>
       ) : null}
       <div className="settings-field" style={{ marginTop: 10 }}>

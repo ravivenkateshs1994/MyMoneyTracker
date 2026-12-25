@@ -179,6 +179,20 @@ export async function updateUserTotp(username: string, secret: string | null, en
   if (error) throw new Error(`Supabase could not update MFA settings: ${error.message}`);
 }
 
+export async function updateUserPassword(username: string, password: PasswordHash): Promise<void> {
+  const normalized = username.trim().toLowerCase();
+  const { error } = await supabase()
+    .from("mymoneytracker_users")
+    .update({
+      password_salt_hex: password.saltHex,
+      password_hash_hex: password.hashHex,
+      password_iterations: password.iterations,
+    })
+    .eq("username", normalized);
+  if (error) throw new Error(`Supabase could not update password: ${error.message}`);
+  await bumpSessionVersion(normalized);
+}
+
 export interface ThrottleRow {
   key: string;
   failures: number;

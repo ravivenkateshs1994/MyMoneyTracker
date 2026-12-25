@@ -33,6 +33,7 @@ import {
   findUserByUsername,
   hasAnyUser,
   readLedger,
+  updateUserPassword,
   updateUserTotp,
   upsertPushSubscription,
   writeLedger,
@@ -280,6 +281,29 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (!(await checkCode(res, user.username, user.totp_secret, body.code, 401))) return true;
       const token = signSessionToken(user.username, user.session_version);
       send(res, 200, { ok: true, username: user.username }, { "Set-Cookie": sessionCookie(token, req) });
+      return true;
+    }
+
+    if (url.pathname === "/api/auth/reset-password" && req.method === "POST") {
+      const body = (await readJsonBody(req)) as { username?: string; code?: string; newPassword?: string };
+      const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+      const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+      if (!validUsername(username)) {
+        send(res, 400, { error: "Enter a valid username." });
+        return true;
+      }
+      if (!validPassword(newPassword)) {
+        send(res, 400, { error: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` });
+        return true;
+      }
+      const user = await findUserByUsername(username);
+      if (!user || !user.totp_enabled || !user.totp_secret) {
+        send(res, 400, { error: "Password reset requires MFA to be enabled on this account." });
+        return true;
+      }
+      if (!(await checkCode(res, user.username, user.totp_secret, body.code, 401))) return true;
+      await updateUserPassword(user.username, await hashPassword(newPassword));
+      send(res, 200, { ok: true });
       return true;
     }
 

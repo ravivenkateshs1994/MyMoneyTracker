@@ -68,6 +68,17 @@ export async function verifyMfaLogin(mfaToken: string, code: string): Promise<vo
   );
 }
 
+export async function resetPasswordWithMfa(username: string, code: string, newPassword: string): Promise<void> {
+  await parse(
+    await fetch("/api/auth/reset-password", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, code, newPassword }),
+    }),
+  );
+}
+
 export async function startMfaSetup(): Promise<MfaSetupResult> {
   return (await parse(
     await fetch("/api/mfa/setup", {
