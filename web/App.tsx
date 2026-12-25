@@ -3824,12 +3824,12 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
         session.setCashReminderEnabled(true);
         refresh();
         await session.persist();
-        setMessage(`Daily cash reminder on for all devices — we'll nudge you at ${timeLabel} IST when withdrawn cash is still unaccounted.`);
+        setMessage(`Daily reminder on for all devices — we'll send your daily summary at ${timeLabel} IST.`);
       } else {
         session.setCashReminderEnabled(false);
         refresh();
         await session.persist();
-        setMessage("Daily cash reminder off across all devices.");
+        setMessage("Daily reminder off across all devices.");
       }
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "Could not change the cash reminder.");
@@ -3891,10 +3891,10 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
     <>
       <label className="settings-toggle">
         <div>
-          <strong>Daily cash reminder · {timeLabel}</strong>
+          <strong>Daily money reminder · {timeLabel}</strong>
           <span>
             {supported
-              ? `Push notification at ${timeLabel} IST when withdrawn cash is still unaccounted and no cash spend was logged today.`
+              ? `Push notification at ${timeLabel} IST with today's purchases, income, and any unaccounted cash.`
               : "Push notifications need a supported browser over HTTPS. On iPhone, add MyMoneyTracker to your Home Screen first, then turn this on."}
           </span>
         </div>

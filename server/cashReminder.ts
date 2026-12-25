@@ -2,6 +2,7 @@ import webPush from "web-push";
 import { indiaDateString } from "../src/core/calendar";
 import { displayPaise } from "../src/core/money";
 import { cashWalletSummary, hasLoggedCashSpendOn } from "../src/core/planning";
+import { affectsTotals, type Transaction } from "../src/core/types";
 import { claimReminderSend, clearReminderSend, deletePushSubscription, listPushSubscriptions, readLedger } from "./db";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -12,8 +13,58 @@ const REMINDER_KIND = "cash";
 
 export type CashReminderResult =
   | { ok: true; skipped: true; reason: string; scheduled?: string; nowIst?: string }
-  | { ok: true; skipped?: false; sent: number; removed: number; unaccountedPaise: number }
+  | { ok: true; skipped?: false; sent: number; removed: number; spentPaise: number; incomePaise: number; unaccountedPaise: number }
   | { ok: false; status: number; error: string };
+
+export function buildDailySummaryNotification(
+  transactions: Transaction[],
+  startingBalanceAsOfDate: string | null,
+  todayYmd: string,
+): { title: string; body: string; url: string; spentPaise: number; incomePaise: number; unaccountedPaise: number } {
+  let spentPaise = 0;
+  let purchaseCount = 0;
+  let incomePaise = 0;
+  for (const txn of transactions) {
+    if (!affectsTotals(txn)) continue;
+    if (indiaDateString(txn.transactionDate) !== todayYmd) continue;
+    if (txn.flags.countsAsConsumptionExpense) {
+      spentPaise += Math.abs(txn.amountPaise);
+      purchaseCount += 1;
+    } else if (txn.flags.reducesConsumptionExpense) {
+      spentPaise = Math.max(0, spentPaise - Math.abs(txn.amountPaise));
+    }
+    if (txn.flags.countsAsIncome || txn.transactionType === "Income") {
+      incomePaise += Math.abs(txn.amountPaise);
+    }
+  }
+
+  const cash = cashWalletSummary(transactions, startingBalanceAsOfDate);
+  const needsCashNudge = cash.unaccountedPaise > 0 && !hasLoggedCashSpendOn(transactions, todayYmd);
+
+  const parts: string[] = [];
+  if (spentPaise > 0) {
+    parts.push(`Spent ${displayPaise(spentPaise)} (${purchaseCount} ${purchaseCount === 1 ? "purchase" : "purchases"})`);
+  }
+  if (incomePaise > 0) {
+    parts.push(`Received ${displayPaise(incomePaise)}`);
+  }
+  if (parts.length === 0) {
+    parts.push("No purchases or income logged today");
+  }
+  if (needsCashNudge) {
+    parts.push(`${displayPaise(cash.unaccountedPaise)} cash unaccounted`);
+  }
+
+  const onlyCashNudge = spentPaise === 0 && incomePaise === 0 && needsCashNudge;
+  return {
+    title: onlyCashNudge ? "Any cash spends today?" : "Your daily money summary",
+    body: parts.join(" · "),
+    url: onlyCashNudge ? "/savings?add=cash" : "/",
+    spentPaise,
+    incomePaise,
+    unaccountedPaise: cash.unaccountedPaise,
+  };
+}
 
 export function istClock(now: Date): { ymd: string; minutes: number; hhmm: string } {
   const ist = new Date(now.getTime() + IST_OFFSET_MS);
@@ -82,19 +133,19 @@ export async function runCashReminder({ force = false, now = new Date() }: { for
   if (!force && !reminderDue(clock.minutes, scheduled)) {
     return { ok: true, skipped: true, reason: "outside-scheduled-time", scheduled, nowIst: clock.hhmm };
   }
-  const summary = cashWalletSummary(state.transactions, state.savingsStartingBalance?.asOfDate ?? null);
-  if (summary.unaccountedPaise <= 0) return { ok: true, skipped: true, reason: "nothing-unaccounted" };
-  if (hasLoggedCashSpendOn(state.transactions, indiaDateString(now.toISOString()))) {
-    return { ok: true, skipped: true, reason: "cash-logged-today" };
-  }
   const subscriptions = await listPushSubscriptions();
   if (subscriptions.length === 0) return { ok: true, skipped: true, reason: "no-subscribers" };
   if (!force && !(await claimToday(clock.ymd))) return { ok: true, skipped: true, reason: "already-sent-today" };
 
+  const summary = buildDailySummaryNotification(
+    state.transactions,
+    state.savingsStartingBalance?.asOfDate ?? null,
+    indiaDateString(now.toISOString()),
+  );
   const payload = JSON.stringify({
-    title: "Any cash spends today?",
-    body: `${displayPaise(summary.unaccountedPaise)} of withdrawn cash is still unaccounted.`,
-    url: "/savings?add=cash",
+    title: summary.title,
+    body: summary.body,
+    url: summary.url,
   });
   let sent = 0;
   let removed = 0;
@@ -112,7 +163,14 @@ export async function runCashReminder({ force = false, now = new Date() }: { for
       }
     }
   }
-  return { ok: true, sent, removed, unaccountedPaise: summary.unaccountedPaise };
+  return {
+    ok: true,
+    sent,
+    removed,
+    spentPaise: summary.spentPaise,
+    incomePaise: summary.incomePaise,
+    unaccountedPaise: summary.unaccountedPaise,
+  };
 }
 
 /** In-process scheduler for the long-running Node server; serverless deployments use an external tick instead. */

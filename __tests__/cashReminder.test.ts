@@ -1,4 +1,38 @@
-import { istClock, REMINDER_GRACE_MINUTES, reminderDue } from "../server/cashReminder";
+import { buildDailySummaryNotification, istClock, REMINDER_GRACE_MINUTES, reminderDue } from "../server/cashReminder";
+import { emptyFlags, type Transaction } from "../src/core/types";
+
+function makeTxn(overrides: Partial<Transaction>): Transaction {
+  return {
+    id: "t1",
+    amountPaise: 50_000,
+    currencyCode: "INR",
+    merchant: "Swiggy",
+    categoryID: "food",
+    subcategory: null,
+    paymentMethod: "UPI",
+    transactionType: "Expense",
+    transactionDate: "2026-12-25T07:00:00.000Z",
+    createdAt: "2026-12-25T07:00:00.000Z",
+    bankReferenceID: null,
+    source: "manual",
+    confidenceMilli: 1000,
+    reviewStatus: "confirmed",
+    linkedTransactionID: null,
+    notes: null,
+    recurringTransactionIdentifier: null,
+    transferGroupingIdentifier: null,
+    bankIdentifier: null,
+    upiID: null,
+    sourceAccountLast4: null,
+    destinationAccountLast4: null,
+    cardLast4: null,
+    direction: "debit",
+    isUPILite: false,
+    voidedByTransactionID: null,
+    flags: { ...emptyFlags(), countsAsConsumptionExpense: true },
+    ...overrides,
+  };
+}
 
 describe("cash reminder schedule", () => {
   test("istClock converts UTC to the IST date and minute", () => {
@@ -22,5 +56,43 @@ describe("cash reminder schedule", () => {
   test("rejects malformed times", () => {
     expect(reminderDue(600, "25:00")).toBe(false);
     expect(reminderDue(600, "10:5")).toBe(false);
+  });
+
+  test("summarizes today's purchases, income, and unaccounted cash", () => {
+    const txns = [
+      makeTxn({ id: "p1", amountPaise: 45_000 }),
+      makeTxn({ id: "p2", amountPaise: 100_000 }),
+      makeTxn({
+        id: "inc",
+        amountPaise: 500_000,
+        transactionType: "Income",
+        categoryID: "income",
+        flags: { ...emptyFlags(), countsAsIncome: true },
+      }),
+      makeTxn({
+        id: "atm",
+        amountPaise: 200_000,
+        transactionType: "Transfer",
+        categoryID: "cash-withdrawal",
+        flags: { ...emptyFlags(), isCashWithdrawal: true },
+      }),
+    ];
+    const n = buildDailySummaryNotification(txns, null, "2026-12-25");
+    expect(n.title).toBe("Your daily money summary");
+    expect(n.spentPaise).toBe(145_000);
+    expect(n.incomePaise).toBe(500_000);
+    expect(n.unaccountedPaise).toBe(200_000);
+    expect(n.body).toContain("Spent");
+    expect(n.body).toContain("2 purchases");
+    expect(n.body).toContain("Received");
+    expect(n.body).toContain("cash unaccounted");
+    expect(n.url).toBe("/");
+  });
+
+  test("sends a clean summary even with ₹0 unaccounted cash", () => {
+    const n = buildDailySummaryNotification([], null, "2026-12-25");
+    expect(n.title).toBe("Your daily money summary");
+    expect(n.body).toBe("No purchases or income logged today");
+    expect(n.url).toBe("/");
   });
 });
