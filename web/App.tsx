@@ -3727,8 +3727,14 @@ function CashReminderToggle({ session, refresh }: { session: LedgerSession; refr
       .then((status) => {
         setSupported(status.supported);
         setDeviceSubscribed(status.subscribed);
+        if (status.subscribed && session.state.settings.cashReminderEnabled === undefined) {
+          session.setCashReminderEnabled(true);
+          refresh();
+          void session.persist();
+        }
       })
       .catch(() => setSupported(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onToggle = async (checked: boolean) => {
