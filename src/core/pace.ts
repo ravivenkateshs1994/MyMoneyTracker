@@ -141,7 +141,6 @@ export function spentOnDay(transactions: Transaction[], iso: string): number {
 export function weekDays(todayIso: string): string[] {
   const parts = indiaParts(todayIso);
   const weekday = new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
-  const mondayOffset = (weekday + 6) % 7;
-  const monday = addDays(todayIso, -mondayOffset);
-  return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+  const sunday = addDays(todayIso, -weekday);
+  return Array.from({ length: 7 }, (_, index) => addDays(sunday, index));
 }
