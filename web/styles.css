@@ -77,6 +77,29 @@ button { cursor: pointer; }
 }
 .shell { padding-bottom: 100px; }
 
+.pull-refresh-indicator {
+  position: fixed;
+  z-index: 1000;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  left: 50%;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-strong);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -160%);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.pull-refresh-indicator.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 .topline {
   position: fixed;
   top: 12px;
@@ -2025,18 +2048,18 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 1023px) {
   .topline {
     position: static;
-    margin: 12px auto 0;
+    margin: calc(12px + env(safe-area-inset-top, 0px)) auto 0;
   }
   .shell {
     padding-top: 16px;
-    padding-bottom: 124px;
+    padding-bottom: calc(124px + env(safe-area-inset-bottom, 0px));
   }
   .kbd { display: none; }
   .mobile-nav {
     position: fixed;
     left: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
     z-index: 40;
     max-width: 520px;
     margin: 0 auto;

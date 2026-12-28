@@ -26,6 +26,8 @@ function mime(path: string): string {
       return "image/png";
     case ".json":
       return "application/json";
+    case ".webmanifest":
+      return "application/manifest+json; charset=utf-8";
     default:
       return "application/octet-stream";
   }
