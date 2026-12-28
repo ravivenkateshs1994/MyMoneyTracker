@@ -755,7 +755,7 @@ export function buildSalaryCycleHistory(
     periods.push({ startDate, endDate, autoDetected: true });
   }
 
-  return periods.map(({ startDate, endDate, autoDetected }) => {
+  return periods.map(({ startDate, endDate, autoDetected }, index) => {
     const inPeriod = transactions.filter((txn) => {
       if (!affectsTotals(txn)) return false;
       const d = indiaDateString(txn.transactionDate);
@@ -774,10 +774,12 @@ export function buildSalaryCycleHistory(
     const savedPaise = Math.max(0, salaryPaise - spentPaise);
     const excessFromPrevPaise = Math.max(0, spentPaise - salaryPaise);
     const spentPct = salaryPaise > 0 ? Math.round((spentPaise * 100) / salaryPaise) : 0;
+    const cycleStart = salaryCycleContaining(`${startDate}T12:00:00.000Z`, Number(startDate.slice(8, 10)));
+    const nextSalaryDate = index === 0 ? addSalaryCycles(cycleStart, 1)?.startDate : null;
     return {
       startDate,
       endDate,
-      label: shortRangeLabel(startDate, endDate),
+      label: shortRangeLabel(startDate, nextSalaryDate ?? endDate),
       autoDetected,
       salaryPaise,
       spentPaise,

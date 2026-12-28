@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaDateString, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
+import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaDateString, indiaParts, monthOffsetsFromNow, nowIso, salaryCycleContaining, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
-import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
+import { monthPace, salaryCyclePace, spentOnDay, weekDays } from "../src/core/pace";
 import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
@@ -1640,6 +1640,10 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
   const daily = pace.cumulative.map((value, index) => value - (index > 0 ? pace.cumulative[index - 1] : 0));
   const salaryCycles = buildSalaryCycleHistory(savingsTransactions, nowIso(), session.state.settings.salaryDay ?? 28, 4);
   const activeCycle = salaryCycles[0] ?? null;
+  const activeSalaryCycle = activeCycle
+    ? salaryCycleContaining(`${activeCycle.startDate}T12:00:00.000Z`, Number(activeCycle.startDate.slice(8, 10)))
+    : null;
+  const activeSalaryPace = activeSalaryCycle ? salaryCyclePace(savingsTransactions, activeSalaryCycle, nowIso(), null) : null;
   const cashWallet = cashWalletSummary(savingsTransactions, session.state.savingsStartingBalance?.asOfDate ?? null);
   const savingsBal = session.savingsBalanceAvailable();
   const upcomingCardBillsPaise = session.state.creditCards.reduce((sum, card) => {
@@ -1695,7 +1699,7 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
             <div>
               <h2>Since salary credit</h2>
               <p className="ins-sub" style={{ marginBottom: 0 }}>
-                {activeCycle.autoDetected ? `Auto-detected · ${activeCycle.label}` : `Salary cycle · ${activeCycle.label}`}
+                {activeCycle.autoDetected ? `Auto-detected · ${activeCycle.label} (tentative next payday)` : `Salary cycle · ${activeCycle.label}`}
               </p>
             </div>
             <span className={`ins-cycle-badge ${activeCycle.excessFromPrevPaise > 0 ? "clay" : "sage"}`}>
@@ -1737,6 +1741,12 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
               </span>
             </div>
           </div>
+          {activeSalaryCycle && activeSalaryPace ? (
+            <div className="ins-salary-chart">
+              <h3>Spending in this salary cycle</h3>
+              <SalaryCyclePaceChart cycle={activeSalaryCycle} pace={activeSalaryPace} />
+            </div>
+          ) : null}
           {salaryCycles.length > 1 ? (
             <div className="ins-salary-history">
               <p className="ins-salary-history-title">Monthly savings by salary cycle</p>
@@ -1995,6 +2005,65 @@ function PaceChart({ pace, budgetPaise, monthShort, inProgress }: { pace: Return
                 </circle>
               ) : null}
             </>
+          ) : null}
+        </svg>
+      ) : null}
+    </div>
+  );
+}
+
+function SalaryCyclePaceChart({
+  cycle,
+  pace,
+}: {
+  cycle: NonNullable<ReturnType<typeof salaryCycleContaining>>;
+  pace: ReturnType<typeof salaryCyclePace>;
+}) {
+  const [ref, width] = useMeasuredWidth<HTMLDivElement>();
+  const height = 180;
+  const m = { t: 10, r: 12, b: 28, l: 48 };
+  const lastOffset = pace.todayOffset;
+  const ticks = niceTicks(Math.max(1, pace.projectedPaise, ...pace.cumulative.slice(0, lastOffset)));
+  const top = ticks[ticks.length - 1];
+  const x = (offset: number) => m.l + ((offset - 1) / Math.max(1, pace.daysInCycle - 1)) * (width - m.l - m.r);
+  const y = (value: number) => height - m.b - (value / top) * (height - m.t - m.b);
+  const spent = pace.cumulative.slice(0, lastOffset).map((value, index) => [x(index + 1), y(value)] as const);
+  const line = spent.map(([px, py], index) => `${index === 0 ? "M" : "L"}${px},${py}`).join("");
+  const area = spent.length > 0 ? `${line}L${spent[spent.length - 1][0]},${y(0)}L${spent[0][0]},${y(0)}Z` : "";
+  const tickOffsets = [1, 8, 15, 22, pace.daysInCycle].filter((offset, index, list) => offset <= pace.daysInCycle && list.indexOf(offset) === index);
+  const projected = lastOffset < pace.daysInCycle;
+  return (
+    <div ref={ref} className="ins-chart">
+      {width > 0 ? (
+        <svg width={width} height={height} role="img" aria-label={`Cumulative spending in the salary cycle from ${formatYmdLabel(cycle.startDate)} to ${formatYmdLabel(cycle.endDate)}`}>
+          {ticks.map((tick) => (
+            <g key={tick} className="ins-axis">
+              <line x1={m.l} x2={width - m.r} y1={y(tick)} y2={y(tick)} />
+              <text x={m.l - 8} y={y(tick) + 3.5} textAnchor="end">{compact(tick)}</text>
+            </g>
+          ))}
+          {tickOffsets.map((offset, index) => {
+            const label = formatYmdLabel(addDays(cycle.startIso, offset - 1)).split(" ").slice(0, 2).join(" ");
+            return (
+              <text key={offset} className="ins-axis-label" x={x(offset)} y={height - 6} textAnchor={index === 0 ? "start" : index === tickOffsets.length - 1 ? "end" : "middle"}>
+                {label}
+              </text>
+            );
+          })}
+          {area ? <path d={area} fill="var(--brand)" fillOpacity={0.12} /> : null}
+          {line ? <path d={line} fill="none" stroke="var(--brand)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" /> : null}
+          {projected ? (
+            <line x1={x(lastOffset)} y1={y(pace.cumulative[lastOffset - 1] ?? 0)} x2={x(pace.daysInCycle)} y2={y(pace.projectedPaise)} stroke="var(--coral)" strokeWidth={2} strokeDasharray="5 5" />
+          ) : null}
+          {lastOffset > 0 ? (
+            <circle cx={x(lastOffset)} cy={y(pace.cumulative[lastOffset - 1] ?? 0)} r={4.5} fill="#fff" stroke="var(--brand)" strokeWidth={2.5}>
+              <title>Spent so far · {displayPaise(pace.spentPaise)}</title>
+            </circle>
+          ) : null}
+          {projected ? (
+            <circle cx={x(pace.daysInCycle)} cy={y(pace.projectedPaise)} r={4} fill="var(--coral)">
+              <title>Projected by next payday · {displayPaise(pace.projectedPaise)}</title>
+            </circle>
           ) : null}
         </svg>
       ) : null}

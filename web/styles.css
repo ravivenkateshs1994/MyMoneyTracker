@@ -1559,6 +1559,8 @@ input:focus, select:focus, textarea:focus {
   font-size: 12px;
   color: var(--muted);
 }
+.ins-salary-chart { margin-top: 18px; }
+.ins-salary-chart h3 { margin: 0 0 8px; font-size: 14px; }
 .ins-salary-history {
   margin-top: 14px;
   padding-top: 12px;

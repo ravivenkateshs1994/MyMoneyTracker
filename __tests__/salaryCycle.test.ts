@@ -7,7 +7,7 @@ import {
 } from "../src/core/calendar";
 import { emptyLedger } from "../src/core/ledger";
 import { salaryCyclePace } from "../src/core/pace";
-import { summarizeSalaryCycle } from "../src/core/planning";
+import { buildSalaryCycleHistory, summarizeSalaryCycle } from "../src/core/planning";
 import { CategoryID } from "../src/core/category";
 import { LedgerSession } from "../src/client/session";
 import { makeTransaction, testDate } from "./support";
@@ -79,6 +79,22 @@ describe("salary cycle (starts on the 28th)", () => {
     expect(pace.todayOffset).toBe(13);
     expect(pace.daysInCycle).toBe(30);
     expect(pace.spentPaise).toBe(40_000);
+  });
+
+  test("current auto-detected cycle label ends on the tentative next salary date", () => {
+    const salary = makeTransaction({
+      paise: 100_000,
+      type: "Income",
+      category: CategoryID.income,
+      method: "Bank Transfer",
+      merchant: "ACME SALARY",
+      date: testDate(2026, 12, 28),
+    });
+
+    const [current] = buildSalaryCycleHistory([salary], testDate(2026, 12, 28), 28);
+
+    expect(current.label).toBe("28 Dec 2026 – 28 Jan 2027");
+    expect(current.endDate).toBe("2026-12-28");
   });
 
   test("starting balance and SB balance available only count transactions on or after the starting date", () => {
