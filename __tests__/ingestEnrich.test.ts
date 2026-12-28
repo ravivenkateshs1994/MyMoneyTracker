@@ -48,9 +48,13 @@ describe("SMS + email ingest enrichment", () => {
   });
 
   test("updates the merchant payee and recognized payee category for an exact match", () => {
-    const existing = makeTxn({ merchant: "SWIG", categoryID: CategoryID.uncategorized });
+    const existing = makeTxn({
+      merchant: "SWIG",
+      categoryID: CategoryID.uncategorized,
+      bankReferenceID: "435612345678",
+    });
     const email = parseIngestText(
-      "Transaction of INR 450.00 on Dec 25, 2026 at 01:15 PM. Payee: Swiggy Instamart",
+      "Transaction of INR 450.00 on Dec 25, 2026 at 01:15 PM. Transaction ID: 435612345678. Payee: Swiggy Instamart",
       categories,
     )!;
     const dup = findIngestDuplicate([existing], email);
@@ -70,13 +74,14 @@ describe("SMS + email ingest enrichment", () => {
       merchant: "UPI Payment",
       categoryID: CategoryID.uncategorized,
       transactionDate: "2026-12-27T14:30:00.000Z",
+      bankReferenceID: "435612345678",
     });
     const sms = parseIngestText(
-      "Rs. 645.00 debited from A/c XX0440 on 27-12-2026 at 20:00:00 via UPI.",
+      "Rs. 645.00 debited from A/c XX0440 on 27-12-2026 at 20:00:00 via UPI (UPI Ref No 435612345678).",
       categories,
     )!;
     const email = parseIngestText(
-      "You have successfully made a UPI payment of ₹645. Date and Time: Dec 27, 2026, 08:00 PM. Payee: SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED",
+      "You have successfully made a UPI payment of ₹645. Date and Time: Dec 27, 2026, 08:00 PM. Transaction ID: 435612345678. Payee: SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED",
       categories,
     )!;
     expect(sms.transactionDate).toBe(email.transactionDate);
@@ -88,23 +93,22 @@ describe("SMS + email ingest enrichment", () => {
   });
 
   test("does not change any fields when an exact duplicate has no email Payee", () => {
-    const existing = makeTxn({ merchant: "SWIG" });
+    const existing = makeTxn({ merchant: "SWIG", bankReferenceID: "435612345678" });
     const sms = parseIngestText(
-      "Rs.450.00 debited on 25-Dec-2026 13:15:00 at Swiggy",
+      "Rs.450.00 debited on 25-Dec-2026 13:15:00 at Swiggy (UPI Ref No 435612345678)",
       categories,
     )!;
     expect(enrichDuplicateTransaction(existing, sms)).toBeNull();
   });
 
-  test("keeps the existing category when the email Payee is not recognizable", () => {
-    const existing = makeTxn({ categoryID: CategoryID.transport });
+  test("does not enrich merchant or category when the email Payee is not recognizable", () => {
+    const existing = makeTxn({ categoryID: CategoryID.transport, bankReferenceID: "435612345678" });
     const email = parseIngestText(
-      "UPI payment of INR 450.00 on Dec 25, 2026 at 01:15 PM. Payee: Xyzq Merchant",
+      "UPI payment of INR 450.00 on Dec 25, 2026 at 01:15 PM. Transaction ID: 435612345678. Payee: Xyzq Merchant",
       categories,
     )!;
     const enriched = enrichDuplicateTransaction(existing, email);
-    expect(enriched?.merchant).toBe("Xyzq Merchant");
-    expect(enriched?.categoryID).toBe(CategoryID.transport);
+    expect(enriched).toBeNull();
   });
 
   test("does not enrich when time does not match", () => {
@@ -115,8 +119,11 @@ describe("SMS + email ingest enrichment", () => {
   });
 
   test("does not treat a close timestamp as duplicate", () => {
-    const existing = makeTxn({ transactionDate: "2026-12-25T07:45:00.000Z" }); // 13:15 IST
-    const email = parseIngestText("Transaction of INR 450.00 on Dec 25, 2026 at 01:16 PM at Swiggy Instamart", categories)!;
+    const existing = makeTxn({
+      transactionDate: "2026-12-25T07:45:00.000Z",
+      bankReferenceID: "435612345678",
+    }); // 13:15 IST
+    const email = parseIngestText("Transaction of INR 450.00 on Dec 25, 2026 at 01:16 PM. Transaction ID: 435612345678. Payee: Swiggy Instamart", categories)!;
     expect(findIngestDuplicate([existing], email)).toBeNull();
   });
 
@@ -176,13 +183,22 @@ describe("SMS + email ingest enrichment", () => {
     expect(enrichDuplicateTransaction(existing, email)).toBeNull();
   });
 
-  test("allows an exact timestamp match when only one transaction reference is available", () => {
+  test("does not match when either transaction reference is missing", () => {
     const existing = makeTxn({ bankReferenceID: "435612345678" });
     const email = parseIngestText(
       "Transaction of INR 450.00 on Dec 25, 2026 at 01:15 PM. Payee: Swiggy Instamart",
       categories,
     )!;
-    expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
+    expect(findIngestDuplicate([existing], email)).toBeNull();
+  });
+
+  test("does not treat an exact timestamp and amount as duplicate without references", () => {
+    const existing = makeTxn({ bankReferenceID: null });
+    const email = parseIngestText(
+      "Transaction of INR 450.00 on Dec 25, 2026 at 01:15 PM. Payee: Swiggy Instamart",
+      categories,
+    )!;
+    expect(findIngestDuplicate([existing], email)).toBeNull();
   });
 
   test("does not enrich when date or amount does not match", () => {
