@@ -159,6 +159,33 @@ describe("SMS + email ingest enrichment", () => {
     expect(enrichDuplicateTransaction(existing, email)?.merchant).toBe("Swiggy Instamart");
   });
 
+  test("matches ICICI SMS Ref. No. with email Transaction ID and extracts the payee", () => {
+    const sms = parseIngestText(
+      "ICICI Bank Savings Account XX440 is debited for Rs 645.00 on 27-Dec-26 at 20:40:00 for payment to SREE ANNAPOORNA from IMOBILE. UPI Ref. No.: 111592816650. Call 18002662 for dispute.",
+      categories,
+    )!;
+    const email = parseIngestText(
+      "Transaction of INR 645.00 on Dec 27, 2026 at 08:40 PM. Transaction ID: 111592816650. Payee: SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED",
+      categories,
+    )!;
+    const existing = makeTxn({
+      amountPaise: sms.amountPaise,
+      merchant: sms.merchant,
+      categoryID: sms.categoryID,
+      transactionDate: sms.transactionDate,
+      bankReferenceID: sms.referenceID,
+    });
+
+    expect(sms.referenceID).toBe("111592816650");
+    expect(sms.merchant).toBe("SREE ANNAPOORNA");
+    expect(email.referenceID).toBe(sms.referenceID);
+    expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
+    expect(enrichDuplicateTransaction(existing, email)).toMatchObject({
+      merchant: "SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED",
+      categoryID: CategoryID.food,
+    });
+  });
+
   test("still requires an exact timestamp when references differ", () => {
     const existing = makeTxn({
       transactionDate: "2026-12-25T07:45:42.000Z",
