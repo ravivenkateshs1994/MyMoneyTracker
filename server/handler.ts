@@ -25,7 +25,7 @@ import {
   verifySession,
 } from "./auth";
 import QRCode from "qrcode";
-import { DEFAULT_REMINDER_TIME, resetCashReminderToday, runCashReminder } from "./cashReminder";
+import { DEFAULT_REMINDER_TIME, resetCashReminderToday, runCashReminder, sendPaymentAttentionNotification } from "./cashReminder";
 import {
   bumpSessionVersion,
   createUser,
@@ -555,6 +555,15 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return true;
       }
       await writeLedger({ ...state, transactions: repository.all() });
+      try {
+        if (outcome.kind === "confirmed") {
+          await sendPaymentAttentionNotification(outcome.transaction, state.creditCards);
+        } else if (outcome.kind === "needsReview") {
+          await sendPaymentAttentionNotification(outcome.item.transaction, state.creditCards);
+        }
+      } catch (error) {
+        process.stderr.write(`Could not send payment attention notification: ${error instanceof Error ? error.message : error}\n`);
+      }
       send(res, 200, { ok: true, added: true, transaction: parsed });
       return true;
     }

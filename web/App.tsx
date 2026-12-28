@@ -1371,6 +1371,16 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reviewID = params.get("review");
+    if (!reviewID) return;
+    if (session.visibleTransactions().some((txn) => txn.id === reviewID)) setOpenId(reviewID);
+    params.delete("review");
+    const query = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, [session]);
+
+  useEffect(() => {
     if (searchFocusTick > 0) searchRef.current?.focus();
   }, [searchFocusTick]);
 
@@ -2853,6 +2863,15 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
   const now = nowIso();
   const knownLast4 = new Set(cards.map((card) => card.last4));
   const visible = session.visibleTransactions();
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reviewID = params.get("review");
+    if (!reviewID) return;
+    if (visible.some((txn) => txn.id === reviewID)) setEditTxnId(reviewID);
+    params.delete("review");
+    const query = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, [session, visible]);
   const untagged = visible
     .filter((txn) => (txn.paymentMethod === "Credit Card" || txn.cardLast4 != null) && (!txn.cardLast4 || !knownLast4.has(txn.cardLast4)))
     .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));

@@ -1,4 +1,5 @@
-import { buildDailySummaryNotification, istClock, REMINDER_GRACE_MINUTES, reminderDue } from "../server/cashReminder";
+import { buildDailySummaryNotification, buildPaymentAttentionNotification, istClock, REMINDER_GRACE_MINUTES, reminderDue } from "../server/cashReminder";
+import { CategoryID } from "../src/core/category";
 import { emptyFlags, type Transaction } from "../src/core/types";
 
 function makeTxn(overrides: Partial<Transaction>): Transaction {
@@ -35,6 +36,33 @@ function makeTxn(overrides: Partial<Transaction>): Transaction {
 }
 
 describe("cash reminder schedule", () => {
+  test("routes a payment with an unknown category to its edit view", () => {
+    const notification = buildPaymentAttentionNotification(
+      makeTxn({ id: "uncategorized-payment", categoryID: CategoryID.uncategorized }),
+      [],
+    );
+    expect(notification?.url).toBe("/savings?review=uncategorized-payment");
+    expect(notification?.body).toContain("category");
+  });
+
+  test("routes a payment with an unknown card to its edit view on Cards", () => {
+    const notification = buildPaymentAttentionNotification(
+      makeTxn({ id: "unmatched-card", paymentMethod: "Credit Card", cardLast4: "1234" }),
+      [{ id: "known-card", name: "Card", last4: "4321", limitPaise: 100_000, billingDay: 1 }],
+    );
+    expect(notification?.url).toBe("/cards?review=unmatched-card");
+    expect(notification?.body).toContain("card");
+  });
+
+  test("does not notify for identified cards and categories", () => {
+    expect(
+      buildPaymentAttentionNotification(
+        makeTxn({ paymentMethod: "Credit Card", cardLast4: "4321" }),
+        [{ id: "known-card", name: "Card", last4: "4321", limitPaise: 100_000, billingDay: 1 }],
+      ),
+    ).toBeNull();
+  });
+
   test("istClock converts UTC to the IST date and minute", () => {
     expect(istClock(new Date("2026-12-24T15:37:00Z"))).toEqual({ ymd: "2026-12-24", minutes: 21 * 60 + 7, hhmm: "21:07" });
     expect(istClock(new Date("2026-12-24T19:00:00Z"))).toEqual({ ymd: "2026-12-25", minutes: 30, hhmm: "00:30" });

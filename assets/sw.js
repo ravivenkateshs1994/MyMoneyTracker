@@ -19,7 +19,7 @@ self.addEventListener("push", (event) => {
       body: data.body,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      tag: "cash-reminder",
+      tag: data.tag || "cash-reminder",
       data: { url },
     }),
   );
