@@ -24,6 +24,10 @@ Open `http://127.0.0.1:8787`. Set a PIN, then use Home, Payments, Insights, Spli
 
 If `data/mymoneytracker.sqlite` still exists and Supabase is empty, the server copies that ledger once and leaves the sqlite file in place.
 
+## Install on iPhone
+
+Open the app over HTTPS in Safari, tap **Share → Add to Home Screen**, then launch it from its Home Screen icon. Pull down from the top of the screen to refresh. The service worker caches only the app shell and static assets; ledger data and `/api` requests are never cached and still require a network connection.
+
 Home, Payments, and Insights can move back through older weeks and months (about 15 years). Typed add and statement import already accept past dates.
 
 ## Statement import format
