@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaDateString, indiaParts, monthOffsetsFromNow, nowIso, salaryCycleContaining, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
+import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaDateString, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
 import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
-import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, categoryTotalsInCycle, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
+import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, categoryTotalsInDateRange, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
 import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
@@ -1615,6 +1615,7 @@ function CashSplitBar({
 
 function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddCash: () => void }) {
   const [offset, setOffset] = useState(0);
+  const [expandedSalaryCycle, setExpandedSalaryCycle] = useState<string | null>(null);
   const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
   // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
   const savingsTransactions = savingsViewTransactions(session.visibleTransactions());
@@ -1640,10 +1641,6 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
   const daily = pace.cumulative.map((value, index) => value - (index > 0 ? pace.cumulative[index - 1] : 0));
   const salaryCycles = buildSalaryCycleHistory(savingsTransactions, nowIso(), session.state.settings.salaryDay ?? 28, 4);
   const activeCycle = salaryCycles[0] ?? null;
-  const activeSalaryCycle = activeCycle
-    ? salaryCycleContaining(`${activeCycle.startDate}T12:00:00.000Z`, Number(activeCycle.startDate.slice(8, 10)))
-    : null;
-  const activeSalaryCategories = activeSalaryCycle ? categoryTotalsInCycle(savingsTransactions, activeSalaryCycle) : [];
   const cashWallet = cashWalletSummary(savingsTransactions, session.state.savingsStartingBalance?.asOfDate ?? null);
   const savingsBal = session.savingsBalanceAvailable();
   const upcomingCardBillsPaise = session.state.creditCards.reduce((sum, card) => {
@@ -1741,28 +1738,40 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
               </span>
             </div>
           </div>
-          {activeSalaryCycle ? (
-            <div className="ins-salary-chart">
-              <h3>Spending by category</h3>
-              <CategoryDonut items={activeSalaryCategories} emptyMessage="No spending recorded this salary cycle yet." />
-            </div>
-          ) : null}
-          {salaryCycles.length > 1 ? (
+          {salaryCycles.length > 0 ? (
             <div className="ins-salary-history">
               <p className="ins-salary-history-title">Monthly savings by salary cycle</p>
               {salaryCycles.map((cycle, index) => (
-                <div key={cycle.startDate} className="ins-salary-row">
-                  <div>
-                    <strong>{cycle.label}</strong>
-                    <small>{index === 0 ? "Current cycle" : "Completed"}</small>
-                  </div>
-                  <div className="ins-salary-mid"><small>Salary</small><span>{displayPaise(cycle.salaryPaise)}</span></div>
-                  <div className="ins-salary-mid"><small>Spent</small><span>{displayPaise(cycle.spentPaise)}</span></div>
-                  <span className={`ins-cycle-badge ${cycle.excessFromPrevPaise > 0 ? "clay" : "sage"}`}>
-                    {cycle.excessFromPrevPaise > 0
-                      ? `Excess -${displayPaise(cycle.excessFromPrevPaise)} from prev`
-                      : `Saved +${displayPaise(cycle.savedPaise)}`}
-                  </span>
+                <div key={cycle.startDate} className="ins-salary-cycle-item">
+                  <button
+                    type="button"
+                    className="ins-salary-row"
+                    disabled={index === 0}
+                    aria-expanded={index === 0 || expandedSalaryCycle === cycle.startDate}
+                    aria-controls={`salary-cycle-categories-${cycle.startDate}`}
+                    onClick={() => setExpandedSalaryCycle((current) => current === cycle.startDate ? null : cycle.startDate)}
+                  >
+                    <div>
+                      <strong>{cycle.label}</strong>
+                      <small>{index === 0 ? "Current cycle · always open" : "Completed · tap to view categories"}</small>
+                    </div>
+                    <div className="ins-salary-mid"><small>Salary</small><span>{displayPaise(cycle.salaryPaise)}</span></div>
+                    <div className="ins-salary-mid"><small>Spent</small><span>{displayPaise(cycle.spentPaise)}</span></div>
+                    <span className={`ins-cycle-badge ${cycle.excessFromPrevPaise > 0 ? "clay" : "sage"}`}>
+                      {cycle.excessFromPrevPaise > 0
+                        ? `Excess -${displayPaise(cycle.excessFromPrevPaise)} from prev`
+                        : `Saved +${displayPaise(cycle.savedPaise)}`}
+                    </span>
+                  </button>
+                  {index === 0 || expandedSalaryCycle === cycle.startDate ? (
+                    <div id={`salary-cycle-categories-${cycle.startDate}`} className="ins-salary-cycle-categories">
+                      <p>Spending by category</p>
+                      <CategoryDonut
+                        items={categoryTotalsInDateRange(savingsTransactions, cycle.startDate, cycle.endDate)}
+                        emptyMessage="No spending recorded this salary cycle yet."
+                      />
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

@@ -3,6 +3,7 @@ import { CategoryID } from "../src/core/category";
 import { commitCSV, exportTransactionsCSV, previewCSV, readyRowNumbers } from "../src/data/csv";
 import {
   budgetProgress,
+  categoryTotalsInDateRange,
   detectSubscriptions,
   generateInsights,
   goalProgress,
@@ -13,6 +14,19 @@ import type { MonthlyBudget, MonthlyFigures } from "../src/core/types";
 import { decemberFigures, makeTransaction, TestWorld, testDate } from "./support";
 
 describe("Planning and import", () => {
+  test("category totals use the inclusive date window and net refunds", () => {
+    const before = makeTransaction({ paise: 9_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 11, 30) });
+    const spend = makeTransaction({ paise: 5_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 1) });
+    const refund = makeTransaction({ paise: 1_000, type: "Refund", category: CategoryID.food, date: testDate(2026, 12, 2) });
+    const throughEnd = makeTransaction({ paise: 3_000, type: "Expense", category: CategoryID.shopping, date: testDate(2026, 12, 3) });
+    const after = makeTransaction({ paise: 8_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 4) });
+
+    expect(categoryTotalsInDateRange([before, spend, refund, throughEnd, after], "2026-12-01", "2026-12-03")).toEqual([
+      { categoryID: CategoryID.food, name: "Food", paise: 4_000 },
+      { categoryID: CategoryID.shopping, name: "Shopping", paise: 3_000 },
+    ]);
+  });
+
   test("monthly figures, savings rate, and budget", () => {
     const income = makeTransaction({ paise: 100_000, type: "Income", category: CategoryID.income, method: "Bank Transfer", date: testDate(2026, 12, 1) });
     const expense = makeTransaction({ paise: 40_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 2) });
