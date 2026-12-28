@@ -72,7 +72,7 @@ function pathForRoute(tab: Tab, planPage: PlanPage = "hub"): string {
   return `/${tab}`;
 }
 
-const WEEK = ["M", "T", "W", "T", "F", "S", "S"];
+const WEEK = ["S", "M", "T", "W", "T", "F", "S"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const METHODS: PaymentMethod[] = ["UPI", "Debit Card", "Credit Card", "Net Banking", "Cash", "Wallet", "Bank Transfer", "Other"];
@@ -827,6 +827,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   };
   const [planPage, setPlanPage] = useState<PlanPage>(initial.planPage);
   const [wrapOpen, setWrapOpen] = useState(false);
+  const [wrapWeekStartIso, setWrapWeekStartIso] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [scrolled, setScrolled] = useState(false);
@@ -942,6 +943,10 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   const notify = (msg: string) => {
     setToast(msg);
   };
+  const openWeeklyWrap = (weekStartIso = weekDays(nowIso())[0]) => {
+    setWrapWeekStartIso(weekStartIso);
+    setWrapOpen(true);
+  };
 
   useEffect(() => {
     if (!toast) return;
@@ -996,7 +1001,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
           </div>
           <button
             className="mobile-wrap-btn"
-            onClick={() => setWrapOpen(true)}
+            onClick={() => openWeeklyWrap(tab === "home" && wrapWeekStartIso ? wrapWeekStartIso : undefined)}
             aria-label="Weekly wrap"
             title="Weekly wrap"
           >
@@ -1033,7 +1038,8 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             onNotify={notify}
             onAdd={() => openAdd()}
             onOpenPlan={(page) => navigate("plan", page)}
-            onWrap={() => setWrapOpen(true)}
+            onWrap={openWeeklyWrap}
+            onWeekStartChange={setWrapWeekStartIso}
           />
         ) : null}
         {tab === "payments" ? (
@@ -1076,7 +1082,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
           initialMethod={addPresetCash ? "Cash" : undefined}
         />
       ) : null}
-      {wrapOpen ? <WrapStory session={session} onClose={() => setWrapOpen(false)} /> : null}
+      {wrapOpen ? <WrapStory session={session} weekStartIso={wrapWeekStartIso ?? weekDays(nowIso())[0]} onClose={() => setWrapOpen(false)} /> : null}
       {toast ? (
         <div className="toast" role="status" aria-live="polite">
           <CheckIcon size={15} />
@@ -1127,13 +1133,14 @@ function savingsViewTransactions(rows: Transaction[]): Transaction[] {
     );
 }
 
-function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onOpenPlan, onWrap }: { session: LedgerSession; username: string | null; refresh: () => void; onReload: () => Promise<void>; onNotify: (msg: string) => void; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: () => void }) {
+function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onOpenPlan, onWrap, onWeekStartChange }: { session: LedgerSession; username: string | null; refresh: () => void; onReload: () => Promise<void>; onNotify: (msg: string) => void; onAdd: () => void; onOpenPlan: (page: PlanPage) => void; onWrap: (weekStartIso: string) => void; onWeekStartChange: (weekStartIso: string) => void }) {
   const today = nowIso();
   const [weekShift, setWeekShift] = useState(0);
   const [selectedIso, setSelectedIso] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const days = weekDays(addDays(today, weekShift * 7));
+  useEffect(() => onWeekStartChange(days[0]), [days[0], onWeekStartChange]);
   const focusIso = selectedIso && days.some((iso) => startOfIndiaDay(iso) === startOfIndiaDay(selectedIso))
     ? selectedIso
     : weekShift === 0
@@ -1185,7 +1192,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
           <strong>{displayName}</strong>
         </div>
         <div className="greet-actions">
-          <button className="iconbtn desktop-wrap-btn" onClick={onWrap} aria-label="Weekly wrap" title="Weekly wrap">
+          <button className="iconbtn desktop-wrap-btn" onClick={() => onWrap(days[0])} aria-label="Weekly wrap" title="Weekly wrap">
             <SparklesIcon size={16} />
           </button>
         </div>
@@ -4605,8 +4612,8 @@ function MfaSettingsCard() {
   );
 }
 
-function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () => void }) {
-  const wrap = weeklyWrap(savingsViewTransactions(session.visibleTransactions()), nowIso());
+function WrapStory({ session, weekStartIso, onClose }: { session: LedgerSession; weekStartIso: string; onClose: () => void }) {
+  const wrap = weeklyWrap(savingsViewTransactions(session.visibleTransactions()), weekStartIso);
   const [step, setStep] = useState(0);
   const deltaPaise = wrap.spentPaise - wrap.previousSpentPaise;
   const deltaPct = wrap.previousSpentPaise > 0 ? Math.round((Math.abs(deltaPaise) / wrap.previousSpentPaise) * 100) : null;
@@ -4630,7 +4637,7 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
       icon: <SparklesIcon size={22} />,
       headline: "This week you spent",
       metric: displayPaise(wrap.spentPaise),
-      detail: `Averaging ${displayPaise(dailyAvg)} per day over the last 7 days.`,
+      detail: `Averaging ${displayPaise(dailyAvg)} per day this week.`,
     },
     {
       theme: "story-clay",
@@ -4673,7 +4680,7 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
       theme: "story-peri",
       tag: "Money in",
       icon: <ArrowDownLeftIcon size={22} />,
-      headline: "Came in over the last 7 days",
+      headline: "Came in this week",
       metric: displayPaise(wrap.incomePaise),
       detail:
         netPaise >= 0
@@ -4730,7 +4737,7 @@ function WrapStory({ session, onClose }: { session: LedgerSession; onClose: () =
         </div>
 
         <div key={step} className="story-body">
-          <p className="story-eyebrow">Weekly Wrap · {step + 1} / {slides.length}</p>
+          <p className="story-eyebrow">Weekly Wrap · {formatIndiaDate(wrap.startIso)} – {formatIndiaDate(wrap.endIso)} · {step + 1} / {slides.length}</p>
           <h2 className="story-headline">{current.headline}</h2>
           <div className="story-metric">{current.metric}</div>
           <p className="story-detail">{current.detail}</p>
