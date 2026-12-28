@@ -1,8 +1,9 @@
 import webPush from "web-push";
 import { indiaDateString } from "../src/core/calendar";
+import { CategoryID } from "../src/core/category";
 import { displayPaise } from "../src/core/money";
 import { cashWalletSummary, hasLoggedCashSpendOn } from "../src/core/planning";
-import { affectsTotals, type Transaction } from "../src/core/types";
+import { affectsTotals, type CreditCardAccount, type Transaction } from "../src/core/types";
 import { claimReminderSend, clearReminderSend, deletePushSubscription, listPushSubscriptions, readLedger } from "./db";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -92,6 +93,54 @@ export function configureWebPush(): boolean {
   if (!publicKey || !privateKey) return false;
   webPush.setVapidDetails(process.env.VAPID_SUBJECT?.trim() || "mailto:you@example.com", publicKey, privateKey);
   return true;
+}
+
+export function buildPaymentAttentionNotification(
+  transaction: Transaction,
+  cards: CreditCardAccount[],
+): { title: string; body: string; url: string; tag: string } | null {
+  const missingCard =
+    transaction.paymentMethod === "Credit Card" &&
+    transaction.categoryID !== CategoryID.creditCardPayment &&
+    (!transaction.cardLast4 || !cards.some((card) => card.last4 === transaction.cardLast4));
+  const missingCategory = transaction.categoryID === CategoryID.uncategorized;
+  if (!missingCard && !missingCategory) return null;
+
+  const issue = missingCard && missingCategory
+    ? "the card and category"
+    : missingCard
+      ? "the card"
+      : "the category";
+  const section = missingCard ? "cards" : "savings";
+  return {
+    title: "Payment needs your attention",
+    body: `Could not identify ${issue}. Tap to review this payment.`,
+    url: `/${section}?review=${encodeURIComponent(transaction.id)}`,
+    tag: `payment-review-${transaction.id}`,
+  };
+}
+
+export async function sendPaymentAttentionNotification(
+  transaction: Transaction,
+  cards: CreditCardAccount[],
+): Promise<void> {
+  const notification = buildPaymentAttentionNotification(transaction, cards);
+  if (!notification || !configureWebPush()) return;
+
+  const payload = JSON.stringify(notification);
+  const subscriptions = await listPushSubscriptions();
+  for (const row of subscriptions) {
+    try {
+      await webPush.sendNotification(row.subscription as webPush.PushSubscription, payload);
+    } catch (error) {
+      const status = (error as { statusCode?: number })?.statusCode;
+      if (status === 404 || status === 410) {
+        await deletePushSubscription(row.endpoint).catch(() => undefined);
+      } else {
+        process.stderr.write(`Push send failed: ${error instanceof Error ? error.message : error}\n`);
+      }
+    }
+  }
 }
 
 const memoryClaims = new Set<string>();
