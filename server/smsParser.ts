@@ -33,7 +33,7 @@ function detectCardKind(text: string): "credit" | "debit" | null {
   return "debit";
 }
 
-function detectMethod(text: string): PaymentMethod {
+function detectMethod(text: string, transactionType: TransactionType): PaymentMethod {
   // Explicit card alerts (e.g. ICICI email subjects) win over UPI: a credit
   // card spend via UPI must land on the card, and a debit card spend belongs
   // to the savings account.
@@ -41,12 +41,15 @@ function detectMethod(text: string): PaymentMethod {
   if (cardKind === "credit") return "Credit Card";
   if (cardKind === "debit") return "Debit Card";
   if (/\b(fund\s*transfer|neft|imps|rtgs)\b/i.test(text)) return "Bank Transfer";
-  if (/\b(upi|vpa|gpay|phonepe|paytm|bhim|@ok|@ybl|@ibl|@axl)\b/i.test(text)) return "UPI";
+  const explicitUpi =
+    /\b(?:via|through|using)\s+upi\b|\bupi\/(?:p2m|p2a|dr|cr)\b|\bupi\s+(?:ref(?:erence)?|transaction|txn|payment|transfer)\b/i.test(text) ||
+    /\bvpa\b|@[a-z0-9._-]+\b|\b(gpay|phonepe|paytm|bhim|@ok|@ybl|@ibl|@axl)\b/i.test(text);
+  if (explicitUpi) return "UPI";
   if (/\b(imps|neft|rtgs)\b/i.test(text)) return "Bank Transfer";
   if (/\bnet\s*banking\b/i.test(text)) return "Net Banking";
   if (/\bwallet\b/i.test(text)) return "Wallet";
   if (/\bcash\b/i.test(text)) return "Cash";
-  return "UPI";
+  return transactionType === "Income" ? "Bank Transfer" : "UPI";
 }
 
 function detectType(text: string): TransactionType {
@@ -196,7 +199,7 @@ export function parseIngestText(
       /\bpayment\b[^.;]{0,140}\breceived\b[^.;]{0,140}\bcredit\s*card\b/i.test(text) ||
       /\bcredit\s*card\b[^.;]{0,140}\bpayment\b[^.;]{0,140}\breceived\b/i.test(text);
     const transactionType = isCardPaymentReceived ? "Transfer" : detectType(text);
-    const detectedMethod = detectMethod(text);
+    const detectedMethod = detectMethod(text, transactionType);
     const mentionedLast4 = extractCardLast4(text);
     // A debit card alert is savings-account activity, never a credit card
     // spend — even if its last 4 digits happen to match a saved card.
@@ -211,7 +214,11 @@ export function parseIngestText(
     return {
       amountPaise,
       merchant,
-      categoryID: isCardPaymentReceived ? CategoryID.creditCardPayment : classified.categoryID,
+      categoryID: isCardPaymentReceived
+        ? CategoryID.creditCardPayment
+        : transactionType === "Income"
+          ? CategoryID.income
+          : classified.categoryID,
       transactionType,
       paymentMethod,
       transactionDate,
