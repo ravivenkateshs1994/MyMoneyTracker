@@ -94,7 +94,7 @@ function extractReferenceID(text: string): string | null {
   const match =
     text.match(/\bUPI\/(?:P2M|P2A|DR|CR)\/([a-z0-9]{4,22})(?:\/|\b)/i) ??
     text.match(
-      /\b(?:transaction\s*(?:id|no\.?|number)|upi\s*(?:ref(?:erence)?|txn)(?:\s*(?:no\.?|number|id))?|ref(?:erence)?\s*(?:no\.?|number|id)?|utr|rrn)\s*[:#-]?\s*([a-z0-9]{4,22})\b/i,
+      /\b(?:transaction\s*(?:id|no\.?|number)|upi\s*(?:ref(?:erence)?\.?|txn)(?:\s*(?:no\.?|number|id))?|ref(?:erence)?\.?\s*(?:no\.?|number|id)?\.?|utr|rrn)\s*[:#-]?\s*([a-z0-9]{4,22})\b/i,
     );
   return match?.[1] ? acceptableReference(match[1]) : null;
 }
@@ -128,6 +128,8 @@ function extractMerchant(text: string, fallback = "Bank Alert", identity: string
     /\bPayee\s*:\s*([^\n]{2,64}?)(?=(?:\n|Date\s+and\s+Time|Transaction\s+ID|Account|$))/i,
     /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
     /\bInfo\s*:\s*([^\n.;]{2,64})/i,
+    /\b(VPS\*[^.]+)\./i,
+    /\bpayment\s+to\s+(.+?)\s+from\b/i,
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
     /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
   ];
