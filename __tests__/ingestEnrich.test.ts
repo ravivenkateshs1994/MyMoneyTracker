@@ -178,6 +178,11 @@ describe("SMS + email ingest enrichment", () => {
 
     expect(sms.referenceID).toBe("111592816650");
     expect(sms.merchant).toBe("SREE ANNAPOORNA");
+    const upiAppSms = parseIngestText(
+      "ICICI Bank Savings Account XX440 is debited for Rs 645.00 on 27-Dec-26 at 20:40:00 for payment to SREE ANNAPOORNA from UPI app. UPI Ref. No.: 111592816650.",
+      categories,
+    )!;
+    expect(upiAppSms.merchant).toBe("SREE ANNAPOORNA");
     expect(email.referenceID).toBe(sms.referenceID);
     expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
     expect(enrichDuplicateTransaction(existing, email)).toMatchObject({
