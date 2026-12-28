@@ -115,6 +115,7 @@ export class IngestionPipeline {
     fields.dateIsExplicit = true;
     fields.paymentMethod = entry.paymentMethod;
     fields.cardLast4 = entry.cardLast4 ?? null;
+    fields.referenceID = entry.bankReferenceID ?? null;
     fields.status = "posted";
     fields.direction = entry.transactionType === "Income" || entry.transactionType === "Refund" ? "credit" : "debit";
     if (entry.categoryID === CategoryID.cashWithdrawal) fields.isCashWithdrawal = true;

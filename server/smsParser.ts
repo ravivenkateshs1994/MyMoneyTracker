@@ -2,12 +2,16 @@ import { indiaParts, nowIso } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { parseBankDate } from "../src/core/dateParser";
 import { parsePaise } from "../src/core/money";
+import { acceptableReference } from "../src/core/privacy";
 import { parseTypedPayment } from "../src/core/typedEntry";
 import type { Category, PaymentMethod, TransactionType } from "../src/core/types";
 
 export interface ParsedIngestPayment {
   amountPaise: number;
   merchant: string;
+  payee: string | null;
+  payeeCategoryID: string | null;
+  referenceID: string | null;
   categoryID: string;
   transactionType: TransactionType;
   paymentMethod: PaymentMethod;
@@ -79,6 +83,22 @@ function cleanMerchant(raw: string): string {
     .slice(0, 64);
 }
 
+function extractPayee(text: string): string | null {
+  const match = text.match(
+    /\bPayee\s*:\s*(.+?)(?=\s+(?:Date\s+and\s+Time|Transaction\s+ID|Account|Amount)\s*:|$)/i,
+  );
+  return match?.[1]?.trim() || null;
+}
+
+function extractReferenceID(text: string): string | null {
+  const match =
+    text.match(/\bUPI\/(?:P2M|P2A|DR|CR)\/([a-z0-9]{4,22})(?:\/|\b)/i) ??
+    text.match(
+      /\b(?:transaction\s*(?:id|no\.?|number)|upi\s*(?:ref(?:erence)?|txn)(?:\s*(?:no\.?|number|id))?|ref(?:erence)?\s*(?:no\.?|number|id)?|utr|rrn)\s*[:#-]?\s*([a-z0-9]{4,22})\b/i,
+    );
+  return match?.[1] ? acceptableReference(match[1]) : null;
+}
+
 function merchantFromIdentity(identity: string | null): string | null {
   if (!identity) return null;
   const displayName = identity.match(/^\s*"?([^"<]+?)"?\s*<[^>]+>\s*$/)?.[1]?.trim() ?? "";
@@ -105,6 +125,7 @@ function merchantFromIdentity(identity: string | null): string | null {
 
 function extractMerchant(text: string, fallback = "Bank Alert", identity: string | null = null): string {
   const patterns = [
+    /\bPayee\s*:\s*([^\n]{2,64}?)(?=(?:\n|Date\s+and\s+Time|Transaction\s+ID|Account|$))/i,
     /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
     /\bInfo\s*:\s*([^\n.;]{2,64})/i,
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
@@ -128,23 +149,30 @@ function extractMerchant(text: string, fallback = "Bank Alert", identity: string
   return merchantFromIdentity(identity) ?? fallback;
 }
 
-function extractTime(text: string): { hour: number; minute: number; second: number } | null {
-  const match = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\s*(am|pm)?\b/i);
+function extractTime(text: string): { hour: number; minute: number; second: number; millisecond: number } | null {
+  const match = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?\s*(am|pm)?\b/i);
   if (!match) return null;
   let hour = Number(match[1]);
   const minute = Number(match[2]);
   const second = match[3] ? Number(match[3]) : 0;
-  const meridiem = match[4]?.toLowerCase();
+  const millisecond = match[4] ? Number(match[4].padEnd(3, "0")) : 0;
+  const meridiem = match[5]?.toLowerCase();
   if (meridiem === "pm" && hour < 12) hour += 12;
   else if (meridiem === "am" && hour === 12) hour = 0;
   else if (meridiem && hour > 12) return null;
-  return { hour, minute, second };
+  return { hour, minute, second, millisecond };
 }
 
-function withIndiaTime(dateIso: string, time: { hour: number; minute: number; second: number } | null): string {
+function withIndiaTime(
+  dateIso: string,
+  time: { hour: number; minute: number; second: number; millisecond: number } | null,
+): string {
   if (!time) return dateIso;
   const p = indiaParts(dateIso);
-  return new Date(Date.UTC(p.year, p.month - 1, p.day, time.hour, time.minute, time.second) - 5.5 * 60 * 60 * 1000).toISOString();
+  return new Date(
+    Date.UTC(p.year, p.month - 1, p.day, time.hour, time.minute, time.second, time.millisecond) -
+      5.5 * 60 * 60 * 1000,
+  ).toISOString();
 }
 
 function extractDate(text: string, fallbackIso: string): string {
@@ -209,11 +237,16 @@ export function parseIngestText(
       ? "Credit card payment"
       : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment", emailIdentity);
     const transactionDate = extractDate(text, referenceIso);
+    const payee = extractPayee(text);
+    const payeeClassification = payee ? classifyMerchant(payee, catalog, learnedCategoryID) : null;
     const byMerchant = classifyMerchant(merchant, catalog, learnedCategoryID);
     const classified = byMerchant.isCertain ? byMerchant : classifyMerchant(`${merchant} ${text}`, catalog, learnedCategoryID);
     return {
       amountPaise,
       merchant,
+      payee,
+      payeeCategoryID: payeeClassification?.isCertain ? payeeClassification.categoryID : null,
+      referenceID: extractReferenceID(text),
       categoryID: isCardPaymentReceived
         ? CategoryID.creditCardPayment
         : transactionType === "Income"
@@ -241,6 +274,9 @@ export function parseIngestText(
   return {
     amountPaise: typed.amountPaise,
     merchant: reclassified.fromLearning ? reclassified.merchant : typed.merchant,
+    payee: null,
+    payeeCategoryID: null,
+    referenceID: null,
     categoryID: reclassified.fromLearning ? reclassified.categoryID : typed.categoryID,
     transactionType: typed.transactionType,
     paymentMethod: typedCard ? "Credit Card" : typed.paymentMethod,

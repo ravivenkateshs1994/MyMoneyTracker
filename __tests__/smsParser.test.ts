@@ -12,6 +12,7 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.amountPaise).toBe(45000);
     expect(parsed?.transactionType).toBe("Expense");
     expect(parsed?.paymentMethod).toBe("UPI");
+    expect(parsed?.referenceID).toBe("435612345678");
     expect(parsed?.merchant.toLowerCase()).toContain("swiggy");
   });
 
@@ -103,7 +104,27 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.amountPaise).toBe(25000);
     expect(parsed?.paymentMethod).toBe("UPI");
     expect(parsed?.merchant).toBe("SWIGGY");
+    expect(parsed?.referenceID).toBe("435612345678");
     expect(parsed?.categoryID).toBe(CategoryID.food);
+  });
+
+  test("uses ICICI UPI Payee text as the merchant description", () => {
+    const email = `Dear Customer,
+You have successfully made a UPI payment of ₹645 using biometric authentication on the iMobile app.
+Details are given below:
+Amount: ₹645
+Account: ICICI Bank Savings Account XXXXXXXX0440
+Payee: SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED
+Date and Time: Dec 27, 2026, 08:40 PM
+Transaction ID: 111592816650`;
+    const parsed = parseIngestText(email, categories);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(64500);
+    expect(parsed?.paymentMethod).toBe("UPI");
+    expect(parsed?.merchant).toBe("SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED");
+    expect(parsed?.payee).toBe("SREE ANNAPOORNA SREE GOWRI SHANKAR HOTELS PRIVATE LIMITED");
+    expect(parsed?.referenceID).toBe("111592816650");
+    expect(parsed?.transactionDate).toBe("2026-12-27T15:10:00.000Z");
   });
 
   test("does not use an amount as the merchant when the message lacks a store name", () => {
