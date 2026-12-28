@@ -191,6 +191,28 @@ describe("SMS + email ingest enrichment", () => {
     });
   });
 
+  test("matches by amount, date, and reference when the SMS has no transaction time", () => {
+    const sms = parseIngestText(
+      "ICICI Bank Acct XX440 debited for Rs 162.00 on 03-Dec-26; THIRUNAVUKKARAS credited. UPI:633767443941.",
+      categories,
+      "2026-12-03T12:00:00.000Z",
+    )!;
+    const email = parseIngestText(
+      "Transaction of INR 162.00 on Dec 3, 2026 at 02:10 PM. Transaction ID: 633767443941. Payee: THIRUNAVUKKARAS",
+      categories,
+    )!;
+    const existing = makeTxn({
+      amountPaise: sms.amountPaise,
+      transactionDate: sms.transactionDate,
+      bankReferenceID: sms.referenceID,
+      notes: sms.notes,
+    });
+
+    expect(sms.transactionTimeKnown).toBe(false);
+    expect(email.transactionTimeKnown).toBe(true);
+    expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
+  });
+
   test("still requires an exact timestamp when references differ", () => {
     const existing = makeTxn({
       transactionDate: "2026-12-25T07:45:42.000Z",

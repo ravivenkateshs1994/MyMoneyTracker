@@ -16,10 +16,28 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.merchant.toLowerCase()).toContain("swiggy");
   });
 
-  test("uses the VPS descriptor as the merchant in card-style bank SMS", () => {
+  test("uses the text between the merchant marker and period in card-style bank SMS", () => {
     const sms = "Rs. 198.00 debited from ICICI Bank Acc XX440 on 23-Dec-26 VPS*SMS HOTEL. Bal Rs. 32,248.94. If not you call 18002662 or SMS BLOCK 440 to 9215676766";
     const parsed = parseIngestText(sms, categories);
-    expect(parsed?.merchant).toBe("VPS*SMS HOTEL");
+    expect(parsed?.merchant).toBe("SMS HOTEL");
+  });
+
+  test("extracts a merchant from a VIN marker", () => {
+    const sms = "Rs. 634.40 debited from ICICI Bank Acc XX440 on 02-Dec-26 VIN*BOOK MY S. Bal Rs. 45,989.92. If not you call 18002662 or SMS BLOCK 440 to 9215676766";
+    const parsed = parseIngestText(sms, categories);
+    expect(parsed?.merchant).toBe("BOOK MY S");
+  });
+
+  test("extracts the merchant and UPI reference from ICICI credited format", () => {
+    const sms = "ICICI Bank Acct XX440 debited for Rs 162.00 on 03-Dec-26; THIRUNAVUKKARAS credited. UPI:633767443941. Call 18002662 for dispute. SMS BLOCK 440 to 9215676766";
+    const parsed = parseIngestText(sms, categories, "2026-12-03T12:00:00.000Z");
+    expect(parsed?.merchant).toBe("THIRUNAVUKKARAS");
+    expect(parsed?.referenceID).toBe("633767443941");
+  });
+
+  test("ignores ICICI NEFT beneficiary-credit notices", () => {
+    const sms = "ICICI BANK NEFT Transaction with reference number, has been credited to the beneficiary account. Rs 1,000 debited on 03-Dec-26. NEFT Ref No 123456789012.";
+    expect(parseIngestText(sms, categories)).toBeNull();
   });
 
   test("parses ICICI Credit Card spend SMS", () => {

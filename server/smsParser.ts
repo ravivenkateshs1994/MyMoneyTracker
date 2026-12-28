@@ -16,6 +16,7 @@ export interface ParsedIngestPayment {
   transactionType: TransactionType;
   paymentMethod: PaymentMethod;
   transactionDate: string;
+  transactionTimeKnown: boolean;
   notes: string | null;
   cardLast4: string | null;
 }
@@ -92,6 +93,7 @@ function extractPayee(text: string): string | null {
 
 function extractReferenceID(text: string): string | null {
   const match =
+    text.match(/\bUPI\s*:\s*([a-z0-9]{4,22})\b/i) ??
     text.match(/\bUPI\/(?:P2M|P2A|DR|CR)\/([a-z0-9]{4,22})(?:\/|\b)/i) ??
     text.match(
       /\b(?:transaction\s*(?:id|no\.?|number)|upi\s*(?:ref(?:erence)?\.?|txn)(?:\s*(?:no\.?|number|id))?|ref(?:erence)?\.?\s*(?:no\.?|number|id)?\.?|utr|rrn)\s*[:#-]?\s*([a-z0-9]{4,22})\b/i,
@@ -128,8 +130,9 @@ function extractMerchant(text: string, fallback = "Bank Alert", identity: string
     /\bPayee\s*:\s*([^\n]{2,64}?)(?=(?:\n|Date\s+and\s+Time|Transaction\s+ID|Account|$))/i,
     /UPI\/(?:P2M|P2A|DR|CR)\/[^/]+\/([A-Za-z0-9 ._-]{2,40})/i,
     /\bInfo\s*:\s*([^\n.;]{2,64})/i,
-    /\b(VPS\*[^.]+)\./i,
+    /\*([^.]+)\./i,
     /\bpayment\s+to\s+(.+?)\s+from\b/i,
+    /;\s*([^;]+?)\s+credited\b/i,
     /\b(?:at|to\s+vpa|to|towards|for|merchant)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
     /\b(?:from|by)\s+([A-Za-z0-9@._&*' -]{2,50})/gi,
   ];
@@ -202,6 +205,9 @@ export function parseIngestText(
 ): ParsedIngestPayment | null {
   const text = rawText.replace(/\s+/g, " ").trim();
   if (!text) return null;
+  if (/ICICI BANK NEFT transaction with reference number, has been credited to the beneficiary account/i.test(text)) {
+    return null;
+  }
   // OTP-only messages carry no currency amount and no transaction wording.
   // Bank alert footers often mention OTP, so only bail out when the message
   // also has neither a money amount nor transaction phrasing.
@@ -257,6 +263,7 @@ export function parseIngestText(
       transactionType,
       paymentMethod,
       transactionDate,
+      transactionTimeKnown: extractTime(text) != null,
       notes: text.slice(0, 240),
       cardLast4: paymentMethod === "Credit Card" ? matchedCard ?? mentionedLast4 : null,
     };
@@ -283,6 +290,7 @@ export function parseIngestText(
     transactionType: typed.transactionType,
     paymentMethod: typedCard ? "Credit Card" : typed.paymentMethod,
     transactionDate: typed.transactionDate,
+    transactionTimeKnown: extractTime(typedText) != null,
     notes: null,
     cardLast4: typedCard,
   };
