@@ -205,6 +205,9 @@ export function parseIngestText(
 ): ParsedIngestPayment | null {
   const text = rawText.replace(/\s+/g, " ").trim();
   if (!text) return null;
+  if (/ICICI BANK NEFT transaction with reference number, has been credited to the beneficiary account/i.test(text)) {
+    return null;
+  }
   // OTP-only messages carry no currency amount and no transaction wording.
   // Bank alert footers often mention OTP, so only bail out when the message
   // also has neither a money amount nor transaction phrasing.

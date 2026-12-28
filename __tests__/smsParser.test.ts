@@ -35,6 +35,11 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.referenceID).toBe("633767443941");
   });
 
+  test("ignores ICICI NEFT beneficiary-credit notices", () => {
+    const sms = "ICICI BANK NEFT Transaction with reference number, has been credited to the beneficiary account. Rs 1,000 debited on 03-Dec-26. NEFT Ref No 123456789012.";
+    expect(parseIngestText(sms, categories)).toBeNull();
+  });
+
   test("parses ICICI Credit Card spend SMS", () => {
     const sms = "INR 1,450.50 spent on ICICI Bank Credit Card XX9012 on 22-Dec-26 at TOIT BREWPUB. Avl Lmt INR 98,549.50.";
     const parsed = parseIngestText(sms, categories);
