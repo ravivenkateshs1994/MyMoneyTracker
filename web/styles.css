@@ -1602,12 +1602,31 @@ input:focus, select:focus, textarea:focus {
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
+  width: 100%;
   padding: 9px 12px;
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 12px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--ink);
+}
+.ins-salary-row:not(:disabled) { cursor: pointer; }
+.ins-salary-row:not(:disabled):hover { border-color: var(--brand); }
+.ins-salary-row:disabled { cursor: default; opacity: 1; }
+.ins-salary-cycle-item { display: grid; gap: 10px; }
+.ins-salary-cycle-categories {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.ins-salary-cycle-categories > p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
 }
 @media (max-width: 580px) {
   .ins-salary-row {

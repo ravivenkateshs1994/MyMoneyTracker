@@ -120,6 +120,25 @@ export function categoryTotalsInCycle(
   currencyCode = "INR",
 ): CategoryTotal[] {
   const rows = includedInCycle(transactions, cycle, currencyCode);
+  return categoryTotalsFromRows(rows, catalog);
+}
+
+export function categoryTotalsInDateRange(
+  transactions: Transaction[],
+  startDate: string,
+  endDate: string,
+  catalog: CategoryCatalog = CategoryCatalog.standard(),
+  currencyCode = "INR",
+): CategoryTotal[] {
+  const rows = transactions.filter((txn) => {
+    if (!affectsTotals(txn) || txn.currencyCode !== currencyCode) return false;
+    const date = indiaDateString(txn.transactionDate);
+    return date >= startDate && date <= endDate;
+  });
+  return categoryTotalsFromRows(rows, catalog);
+}
+
+function categoryTotalsFromRows(rows: Transaction[], catalog: CategoryCatalog): CategoryTotal[] {
   const sums = new Map<string, number>();
   for (const txn of rows.filter((item) => item.flags.countsAsConsumptionExpense)) {
     sums.set(txn.categoryID, saturatingAdd(sums.get(txn.categoryID) ?? 0, txn.amountPaise));
