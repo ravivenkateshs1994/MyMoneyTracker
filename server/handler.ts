@@ -549,6 +549,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         cardLast4: parsed.cardLast4,
         transactionDate: parsed.transactionDate,
         notes: parsed.notes,
+        bankReferenceID: parsed.referenceID,
       });
       if (outcome.kind === "rejected") {
         send(res, 422, { error: outcome.reason });

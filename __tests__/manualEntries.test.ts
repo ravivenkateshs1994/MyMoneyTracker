@@ -15,10 +15,12 @@ describe("Manual entries", () => {
         paymentMethod: "UPI",
         transactionDate: testDate(2026, 12, 21),
         notes: "Office trip",
+        bankReferenceID: "435612345678",
       }),
     );
     expect(expense.amountPaise).toBe(12_050);
     expect(expense.paymentMethod).toBe("UPI");
+    expect(expense.bankReferenceID).toBe("435612345678");
     expect(expense.flags.countsAsConsumptionExpense).toBe(true);
     expect(expense.flags.householdCashFlowPaise).toBe(-12_050);
 
