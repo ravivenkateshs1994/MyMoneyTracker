@@ -16,6 +16,12 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.merchant.toLowerCase()).toContain("swiggy");
   });
 
+  test("uses the VPS descriptor as the merchant in card-style bank SMS", () => {
+    const sms = "Rs. 198.00 debited from ICICI Bank Acc XX440 on 23-Dec-26 VPS*SMS HOTEL. Bal Rs. 32,248.94. If not you call 18002662 or SMS BLOCK 440 to 9215676766";
+    const parsed = parseIngestText(sms, categories);
+    expect(parsed?.merchant).toBe("VPS*SMS HOTEL");
+  });
+
   test("parses ICICI Credit Card spend SMS", () => {
     const sms = "INR 1,450.50 spent on ICICI Bank Credit Card XX9012 on 22-Dec-26 at TOIT BREWPUB. Avl Lmt INR 98,549.50.";
     const parsed = parseIngestText(sms, categories);
