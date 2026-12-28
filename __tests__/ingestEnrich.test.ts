@@ -130,6 +130,42 @@ describe("SMS + email ingest enrichment", () => {
     expect(findIngestDuplicate([existing], email)).toBeNull();
   });
 
+  test("ignores seconds when SMS UPI reference matches email transaction ID", () => {
+    const sms = parseIngestText(
+      "Rs.450.00 debited on 25-Dec-2026 13:15:42 at SWIG (UPI Ref No 435612345678)",
+      categories,
+    )!;
+    const existing = makeTxn({
+      transactionDate: sms.transactionDate,
+      bankReferenceID: sms.referenceID,
+      merchant: "SWIG",
+    });
+    const email = parseIngestText(
+      "Transaction of INR 450.00 on Dec 25, 2026 at 01:15:03 PM. Transaction ID: 435612345678. Payee: Swiggy Instamart",
+      categories,
+    )!;
+
+    expect(sms.referenceID).toBe("435612345678");
+    expect(email.referenceID).toBe("435612345678");
+    expect(sms.transactionDate).not.toBe(email.transactionDate);
+    expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
+    expect(enrichDuplicateTransaction(existing, email)?.merchant).toBe("Swiggy Instamart");
+  });
+
+  test("still requires an exact timestamp when references differ", () => {
+    const existing = makeTxn({
+      transactionDate: "2026-12-25T07:45:42.000Z",
+      bankReferenceID: "435612345678",
+    });
+    const email = parseIngestText(
+      "Transaction of INR 450.00 on Dec 25, 2026 at 01:15:03 PM. Transaction ID: 123456789012",
+      categories,
+    )!;
+
+    expect(findIngestDuplicate([existing], email)).toBeNull();
+    expect(enrichDuplicateTransaction(existing, email)).toBeNull();
+  });
+
   test("rejects an exact timestamp match when both transaction references differ", () => {
     const existing = makeTxn({ bankReferenceID: "435612345678" });
     const email = parseIngestText(
