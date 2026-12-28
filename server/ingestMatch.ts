@@ -7,6 +7,10 @@ function normalizedReference(reference: string | null | undefined): string | nul
   return value || null;
 }
 
+function hasExplicitTime(text: string): boolean {
+  return /\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?\s*(?:am|pm)?\b/i.test(text);
+}
+
 function matchesIngestDuplicate(existing: Transaction, parsed: ParsedIngestPayment): boolean {
   if (existing.amountPaise !== parsed.amountPaise) return false;
   if (startOfIndiaDay(existing.transactionDate) !== startOfIndiaDay(parsed.transactionDate)) return false;
@@ -19,7 +23,10 @@ function matchesIngestDuplicate(existing: Transaction, parsed: ParsedIngestPayme
   const incomingReference = normalizedReference(parsed.referenceID);
   if (!existingReference || existingReference !== incomingReference) return false;
 
-  return Math.floor(existingTs / 60_000) === Math.floor(parsedTs / 60_000);
+  // SMS notes preserve whether older transactions included an explicit time.
+  const existingTimeKnown = existing.notes == null || hasExplicitTime(existing.notes);
+  return !existingTimeKnown || !parsed.transactionTimeKnown ||
+    Math.floor(existingTs / 60_000) === Math.floor(parsedTs / 60_000);
 }
 
 export function findIngestDuplicate(transactions: Transaction[], parsed: ParsedIngestPayment): Transaction | null {

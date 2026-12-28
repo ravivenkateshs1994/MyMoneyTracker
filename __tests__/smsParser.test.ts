@@ -22,6 +22,13 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.merchant).toBe("VPS*SMS HOTEL");
   });
 
+  test("extracts the merchant and UPI reference from ICICI credited format", () => {
+    const sms = "ICICI Bank Acct XX440 debited for Rs 162.00 on 03-Dec-26; THIRUNAVUKKARAS credited. UPI:633767443941. Call 18002662 for dispute. SMS BLOCK 440 to 9215676766";
+    const parsed = parseIngestText(sms, categories, "2026-12-03T12:00:00.000Z");
+    expect(parsed?.merchant).toBe("THIRUNAVUKKARAS");
+    expect(parsed?.referenceID).toBe("633767443941");
+  });
+
   test("parses ICICI Credit Card spend SMS", () => {
     const sms = "INR 1,450.50 spent on ICICI Bank Credit Card XX9012 on 22-Dec-26 at TOIT BREWPUB. Avl Lmt INR 98,549.50.";
     const parsed = parseIngestText(sms, categories);
