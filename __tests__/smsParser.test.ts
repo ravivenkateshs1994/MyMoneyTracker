@@ -25,12 +25,30 @@ describe("parseIngestText (iOS Shortcuts & Indian bank SMS)", () => {
     expect(parsed?.merchant).toBe("TOIT BREWPUB");
   });
 
-  test("parses bank credit SMS as Income", () => {
+  test("parses salary credit as bank-transfer income, not a UPI expense", () => {
     const sms = "Your A/c XX4321 is credited with Rs 85,000.00 on 01-12-2026 by ACME CORP SALARY.";
     const parsed = parseIngestText(sms, categories);
     expect(parsed).not.toBeNull();
     expect(parsed?.amountPaise).toBe(8500000);
     expect(parsed?.transactionType).toBe("Income");
+    expect(parsed?.paymentMethod).toBe("Bank Transfer");
+    expect(parsed?.categoryID).toBe(CategoryID.income);
+  });
+
+  test("ignores generic UPI help text when identifying an incoming salary's method", () => {
+    const sms = "Your A/c XX4321 is credited with Rs 85,000.00 on 01-12-2026 by ACME CORP SALARY. UPI is available in our app for payments.";
+    const parsed = parseIngestText(sms, categories);
+    expect(parsed?.transactionType).toBe("Income");
+    expect(parsed?.paymentMethod).toBe("Bank Transfer");
+    expect(parsed?.categoryID).toBe(CategoryID.income);
+  });
+
+  test("preserves UPI when the incoming credit explicitly used UPI", () => {
+    const sms = "Your A/c XX4321 is credited with Rs 5,000.00 on 01-12-2026 by RAHUL SHARMA via UPI (UPI Ref No 435612345678).";
+    const parsed = parseIngestText(sms, categories);
+    expect(parsed?.transactionType).toBe("Income");
+    expect(parsed?.paymentMethod).toBe("UPI");
+    expect(parsed?.categoryID).toBe(CategoryID.income);
   });
 
   test("parses 1-tap quick text from iOS Shortcut", () => {
