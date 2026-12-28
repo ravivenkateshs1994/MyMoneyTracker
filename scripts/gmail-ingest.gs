@@ -22,9 +22,40 @@ const MAX_AMOUNT_RUPEES = null;
 
 // Add more bank alert senders inside from:(...) if needed
 const SEARCH_QUERY =
-  'from:(alert@icici.bank.in OR credit_cards@icici.bank.in OR customernotification@icici.bank.in) (subject:"Transaction alert for your ICICI Bank Credit Card" OR subject:"Transaction alert for your ICICI Bank debit card" OR subject:"NEFT transaction through ICICI Bank iMobile" OR subject:"Payment received on your ICICI Bank Credit Card" OR subject:"Transaction alert for Fund Transfer on ICICI Bank using iMobile") -label:' +
+  'from:(alert@icici.bank.in OR credit_cards@icici.bank.in OR customernotification@icici.bank.in) {subject:transaction subject:payment subject:NEFT} -label:' +
   SYNCED_LABEL +
   " newer_than:7d";
+
+const SUBJECT_MATCH_PATTERNS = [
+  "Transaction alert for your ICICI Bank Credit Card",
+  "Transaction alert for your ICICI Bank debit card",
+  "NEFT transaction through ICICI Bank iMobile",
+  "Payment received on your ICICI Bank Credit Card",
+  "Transaction alert for Fund Transfer on ICICI Bank using iMobile",
+  "Transaction alert: UPI payment made made",
+];
+const SUBJECT_STOP_WORDS = new Set(["for", "your", "on", "through", "using"]);
+
+function subjectWords(subject) {
+  return (subject || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(function (word) { return word && !SUBJECT_STOP_WORDS.has(word); });
+}
+
+function isLikelySubjectMatch(subject) {
+  const words = new Set(subjectWords(subject));
+  return SUBJECT_MATCH_PATTERNS.some(function (pattern) {
+    const patternWords = subjectWords(pattern);
+    let matched = 0;
+    for (const word of patternWords) {
+      if (words.has(word)) matched += 1;
+    }
+    return matched >= 4 && matched / patternWords.length >= 0.65;
+  });
+}
 
 function syncBankEmails() {
   const token = PropertiesService.getScriptProperties().getProperty("INGEST_TOKEN");
@@ -42,9 +73,11 @@ function syncBankEmails() {
     let shouldLabel = false;
     let allOk = true;
     for (const msg of thread.getMessages()) {
-      picked += 1;
       const dateStr = Utilities.formatDate(msg.getDate(), "Asia/Kolkata", "dd-MM-yyyy HH:mm");
       const subject = (msg.getSubject() || "").trim();
+      if (!isLikelySubjectMatch(subject)) continue;
+      picked += 1;
+
       const body = (msg.getPlainBody() || "").trim();
       if (!body) {
         ignored += 1;
