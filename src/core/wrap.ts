@@ -1,4 +1,5 @@
 import { addDays, startOfIndiaDay } from "./calendar";
+import { weekDays } from "./pace";
 import { CategoryCatalog } from "./category";
 import type { Transaction } from "./types";
 import { affectsTotals } from "./types";
@@ -19,10 +20,11 @@ function inRange(iso: string, start: number, end: number): boolean {
   return day >= start && day <= end;
 }
 
-export function weeklyWrap(transactions: Transaction[], todayIso: string, catalog: CategoryCatalog = CategoryCatalog.standard()): WeeklyWrap {
-  const end = startOfIndiaDay(todayIso);
-  const startIso = addDays(todayIso, -6);
+export function weeklyWrap(transactions: Transaction[], weekAnchorIso: string, catalog: CategoryCatalog = CategoryCatalog.standard()): WeeklyWrap {
+  const startIso = weekDays(weekAnchorIso)[0];
   const start = startOfIndiaDay(startIso);
+  const endIso = addDays(startIso, 6);
+  const end = startOfIndiaDay(endIso);
   const previousEnd = start - 86_400_000;
   const previousStartIso = addDays(startIso, -7);
   const previousStart = startOfIndiaDay(previousStartIso);
@@ -47,7 +49,7 @@ export function weeklyWrap(transactions: Transaction[], todayIso: string, catalo
   }
   return {
     startIso,
-    endIso: todayIso,
+    endIso,
     spentPaise: Math.max(0, spentPaise - refunds),
     incomePaise,
     previousSpentPaise: Math.max(0, previousSpent - previousRefunds),
