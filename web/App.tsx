@@ -1288,7 +1288,6 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
       {figures.incomePaise > 0 ? (
         <p className="green">
           {displayPaise(figures.incomePaise)} came in · {displayPaise(figures.consumptionExpensePaise)} spent ·{" "}
-          {incomeLeftPaise >= 0 ? `${displayPaise(incomeLeftPaise)} left this month.` : `${displayPaise(-incomeLeftPaise)} over income this month.`}
         </p>
       ) : null}
       <div className="card sage">
