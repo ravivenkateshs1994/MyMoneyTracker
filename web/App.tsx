@@ -2729,7 +2729,12 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
     <div className="sheet" onClick={onClose}>
       <div className="panel" onClick={(event) => event.stopPropagation()}>
         <div className="handle" />
-        <h2>Edit payment</h2>
+        <div className="split" style={{ alignItems: "center", marginBottom: 12 }}>
+          <h2 style={{ margin: 0 }}>Edit payment</h2>
+          <button type="button" className="iconbtn" onClick={onClose} aria-label="Dismiss edit payment" title="Dismiss">
+            <XIcon size={16} />
+          </button>
+        </div>
         <Field label="Amount (₹)">
           <input value={amount} onChange={(event) => setAmount(event.target.value)} />
         </Field>
