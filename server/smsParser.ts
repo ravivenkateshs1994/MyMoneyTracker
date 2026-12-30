@@ -237,7 +237,7 @@ export function parseIngestText(
       /\bcredit\s*card\b[^.;]{0,140}\bpayment\b[^.;]{0,140}\breceived\b/i.test(text);
     const transactionType = isCardPaymentReceived ? "Transfer" : detectType(text);
     const isDezervInvestment = transactionType === "Investment" &&
-      /\\bdezerv\\s+distribution\\s+services\\s+private\\s+limited\\b/i.test(text);
+      /\bdezerv\s+distribution\s+services\s+private\s+limited\b/i.test(text);
     const detectedMethod = detectMethod(text, transactionType);
     const mentionedLast4 = extractCardLast4(text);
     // A debit card alert is savings-account activity, never a credit card
