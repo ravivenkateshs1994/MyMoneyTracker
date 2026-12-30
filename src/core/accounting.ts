@@ -91,7 +91,8 @@ export function assess(input: {
   if (input.status === "reversed") {
     return {
       type: "Reversal",
-      categoryID: CategoryID.uncategorized,
+      categoryID: null,
+      transferSubtype: null,
       method: input.method,
       merchant: classified.merchant,
       flags: emptyFlags(),
@@ -180,7 +181,8 @@ export function assess(input: {
     const resolvedMethod = input.method === "Other" ? "Investment" : input.method;
     return {
       type: "Investment",
-      categoryID: category,
+      categoryID: null,
+      transferSubtype: null,
       method: resolvedMethod,
       merchant: classified.merchant === "Unknown" ? (input.isSIP ? "SIP" : "Investment") : classified.merchant,
       flags: accountingFlags("Investment", resolvedMethod, input.amountPaise),
