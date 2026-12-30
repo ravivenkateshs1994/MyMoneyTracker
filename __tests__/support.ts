@@ -97,7 +97,7 @@ export function makeTransaction(input: {
     currencyCode: "INR",
     merchant,
     categoryID: input.type === "Expense" ? input.category : null,
-    transferSubtype: null,
+    transferSubtype: input.type === "Transfer" ? (input.category === CategoryID.creditCardPayment ? "creditCardPayment" : input.category === CategoryID.cashWithdrawal ? "cashWithdrawal" : "ownAccount") : null,
     subcategory: null,
     paymentMethod: method,
     transactionType: input.type,
@@ -119,7 +119,7 @@ export function makeTransaction(input: {
     direction: input.type === "Income" || input.type === "Refund" ? "credit" : "debit",
     isUPILite: false,
     voidedByTransactionID: input.voidedBy ?? null,
-    flags: accountingFlags(input.type, method, input.paise),
+    flags: accountingFlags(input.type, method, input.paise, input.type === "Transfer" ? (input.category === CategoryID.creditCardPayment ? "creditCardPayment" : input.category === CategoryID.cashWithdrawal ? "cashWithdrawal" : "ownAccount") : null),
   };
 }
 
