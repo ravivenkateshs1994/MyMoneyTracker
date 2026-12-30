@@ -228,7 +228,7 @@ export class IngestionPipeline {
     if (txn.transactionType === "Transfer" && !txn.transferSubtype) throw new StoreError("Choose a transfer type.");
     if (txn.transactionType !== "Transfer") txn.transferSubtype = null;
     if (options.paymentMethod) txn.paymentMethod = options.paymentMethod;
-    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.categoryID);
+    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.transferSubtype);
     txn.reviewStatus = "confirmed";
     txn.confidenceMilli = Math.max(txn.confidenceMilli, this.autoConfirmThresholdMilli);
     if (txn.transactionType === "Expense" && txn.categoryID) {
