@@ -119,7 +119,11 @@ export class IngestionPipeline {
     fields.status = "posted";
     fields.direction = entry.transactionType === "Income" || entry.transactionType === "Refund" ? "credit" : "debit";
     if (entry.categoryID === CategoryID.cashWithdrawal) fields.isCashWithdrawal = true;
-    if (entry.categoryID === CategoryID.creditCardPayment) fields.isLiabilitySettlement = true;
+    if (entry.categoryID === CategoryID.creditCardPayment) {
+      fields.isLiabilitySettlement = true;
+      // Treat the bank-side payment as a credit against the linked card.
+      fields.direction = "credit";
+    }
     if (entry.categoryID === CategoryID.transfers) fields.isOwnAccountHint = true;
     if (entry.categoryID === CategoryID.sip || entry.transactionType === "Investment") fields.isInvestment = true;
     if (entry.categoryID === CategoryID.sip) fields.isSIP = true;
