@@ -25,6 +25,7 @@ import type {
   RecurringRule,
   RestorePreview,
   TransactionType,
+  TransferSubtype,
 } from "../core/types";
 import { exportBackup, restoreBackup } from "../data/backup";
 import { loadLedger, saveLedger } from "./storage";
