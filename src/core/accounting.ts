@@ -148,7 +148,7 @@ export function assess(input: {
       transferSubtype,
       method: input.method === "Other" ? "Debit Card" : input.method,
       merchant: "ATM withdrawal",
-      flags: accountingFlags("Transfer", input.method, input.amountPaise, category),
+      flags: accountingFlags("Transfer", input.method, input.amountPaise, transferSubtype),
       requiresReview: false,
       requiresOriginalLink: false,
       reasons: [],
@@ -163,10 +163,10 @@ export function assess(input: {
     return {
       type: "Transfer",
       categoryID: null,
-      transferSubtype: null,
+      transferSubtype,
       method: input.method,
       merchant: "Own account",
-      flags: accountingFlags("Transfer", input.method, input.amountPaise, category),
+      flags: accountingFlags("Transfer", input.method, input.amountPaise, transferSubtype),
       requiresReview: false,
       requiresOriginalLink: false,
       reasons: [],
@@ -231,10 +231,11 @@ export function assess(input: {
   if (input.direction === "credit") {
     return {
       type: "Income",
-      categoryID: CategoryID.income,
+      categoryID: null,
+      transferSubtype: null,
       method: input.method,
       merchant: classified.merchant,
-      flags: accountingFlags("Income", input.method, input.amountPaise, CategoryID.income),
+      flags: accountingFlags("Income", input.method, input.amountPaise),
       requiresReview: true,
       requiresOriginalLink: false,
       reasons: ["A credit without a salary, interest, or dividend cue is not auto-confirmed as income."],
@@ -248,6 +249,7 @@ export function assess(input: {
     return {
       type: "Expense",
       categoryID: CategoryID.uncategorized,
+      transferSubtype: null,
       method: input.method,
       merchant: classified.merchant,
       flags: accountingFlags("Expense", input.method, input.amountPaise),
