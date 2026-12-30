@@ -58,7 +58,7 @@ function detectMethod(text: string, transactionType: TransactionType): PaymentMe
 }
 
 function detectType(text: string): TransactionType {
-  if (/\bdezerv\s+distribution\s+services\s+private\s+limited\b/i.test(text) && /\b(?:payment|paid)\s+success(?:fulfully|fully)?\b/i.test(text)) return "Investment";
+  if (/dezerv\s+distribution\s+services\s+private\s+limited/i.test(text) && /(?:paid\s+successfully|payment\s+successful)/i.test(text)) return "Investment";
   if (/\b(refund|reversed|reversal|cashback)\b/i.test(text)) return "Refund";
   if (/\b(credited|received|deposited|salary)\b/i.test(text) && !/\bdebited\b/i.test(text)) return "Income";
   return "Expense";
