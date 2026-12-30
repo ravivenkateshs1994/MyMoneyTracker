@@ -68,7 +68,7 @@ describe("Pipeline accounting", () => {
         orphanWorld.add({
           amountPaise: 9_000,
           merchant: "Swiggy",
-          categoryID: CategoryID.food,
+          categoryID: null,
           transactionType: "Reversal",
           paymentMethod: "UPI",
           transactionDate: testDate(2026, 12, 22),
