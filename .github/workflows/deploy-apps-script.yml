@@ -1,27 +1,31 @@
 name: Deploy Gmail Apps Script
 
 on:
-  workflow_run:
-    workflows: ["Engine tests"]
-    types: [completed]
+  push:
     branches: [main]
+    paths:
+      - "scripts/gmail-ingest.gs"
 
 permissions:
   contents: read
 
 jobs:
-  deploy:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+  quality:
+    name: Verify before Apps Script deployment
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the tested main commit
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: TypeScript check
+        run: npm run typecheck
       - name: Validate deployment script
         run: node --check scripts/deploy-apps-script.mjs
-
       - name: Deploy Gmail ingestion script
         run: node scripts/deploy-apps-script.mjs
         env:
