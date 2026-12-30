@@ -1,5 +1,6 @@
 import { LedgerSession } from "../src/client/session";
 import { emptyLedger } from "../src/core/ledger";
+import { CategoryID } from "../src/core/category";
 import { commitStatementFile, previewStatementFile } from "../src/data/statements";
 
 function importCard(session: LedgerSession, csv: string) {
@@ -28,6 +29,40 @@ describe("credit card balance from statements", () => {
 
     session.recordCardStatement("c1", { periodEnd: "2026-11-12T06:30:00.000Z", duePaise: 1, estimated: false, dueDate: null });
     expect(session.state.creditCards[0].statementDuePaise).toBe(589_791);
+  });
+
+  test("manual credit card bill payments reduce statement outstanding and current balance", () => {
+    const session = new LedgerSession(emptyLedger("2026-12-01T00:00:00.000Z"));
+    session.state.creditCards.push({
+      id: "c1",
+      name: "Amazon Pay",
+      last4: "3002",
+      limitPaise: 64_000_000,
+      billingDay: 12,
+      statementDate: "2026-12-12T06:30:00.000Z",
+      statementDuePaise: 589_791,
+      statementDueEstimated: false,
+    });
+
+    const result = session.addManual({
+      amountPaise: 200_000,
+      currencyCode: "INR",
+      merchant: "Amazon Pay bill payment",
+      categoryID: CategoryID.creditCardPayment,
+      transactionType: "Transfer",
+      paymentMethod: "Credit Card",
+      cardLast4: "3002",
+      transactionDate: "2026-12-20T04:30:00.000Z",
+      notes: null,
+    });
+
+    expect(result.kind).toBe("confirmed");
+    if (result.kind !== "confirmed") throw new Error("Expected a confirmed manual card payment");
+    expect(result.transaction.flags.isLiabilitySettlement).toBe(true);
+    expect(result.transaction.direction).toBe("credit");
+    expect(session.cardStatus(session.state.creditCards[0]).outstandingPaise).toBe(389_791);
+    expect(session.cardStatus(session.state.creditCards[0]).currentBalancePaise).toBe(389_791);
+    expect(session.cardStatus(session.state.creditCards[0]).paidSincePaise).toBe(200_000);
   });
 
   test("clearing payments keeps cards but drops statements", () => {
