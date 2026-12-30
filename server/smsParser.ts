@@ -12,7 +12,7 @@ export interface ParsedIngestPayment {
   payee: string | null;
   payeeCategoryID: string | null;
   referenceID: string | null;
-  categoryID: string;
+  categoryID: string | null;
   transactionType: TransactionType;
   paymentMethod: PaymentMethod;
   transactionDate: string;
