@@ -1948,8 +1948,8 @@ input[type="date"] {
 
 .fab {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   z-index: 35;
   display: inline-flex;
   align-items: center;
@@ -2153,7 +2153,12 @@ input[type="date"] {
   }
   .mobile-nav { display: grid; }
   .toast { bottom: 84px; }
-  .fab { right: 16px; bottom: 82px; height: 48px; padding: 0 18px; }
+  .fab {
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    height: 48px;
+    padding: 0 18px;
+  }
   .page-head .monthnav { width: 100%; }
   .page-head .monthnav .monthpick { flex: 1; min-width: 0; }
   .weekwrap { gap: 4px; }
