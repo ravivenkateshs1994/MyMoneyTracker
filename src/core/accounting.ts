@@ -7,6 +7,7 @@ import type {
   ParseStatus,
   PaymentMethod,
   TransactionType,
+  TransferSubtype,
 } from "./types";
 import { emptyFlags } from "./types";
 
@@ -14,7 +15,7 @@ export function accountingFlags(
   type: TransactionType,
   method: PaymentMethod,
   amountPaise: number,
-  categoryID: string,
+  transferSubtype: TransferSubtype | null = null,
 ): AccountingFlags {
   switch (type) {
     case "Expense":
@@ -24,10 +25,10 @@ export function accountingFlags(
     case "Investment":
       return { ...emptyFlags(), countsAsInvestment: true, householdCashFlowPaise: bankImpact(method, -amountPaise) };
     case "Transfer":
-      if (categoryID === CategoryID.creditCardPayment) {
+      if (transferSubtype === "creditCardPayment") {
         return { ...emptyFlags(), isLiabilitySettlement: true, householdCashFlowPaise: -amountPaise };
       }
-      if (categoryID === CategoryID.cashWithdrawal) {
+      if (transferSubtype === "cashWithdrawal") {
         return { ...emptyFlags(), isCashWithdrawal: true, householdCashFlowPaise: -amountPaise };
       }
       return { ...emptyFlags(), isOwnAccountTransfer: true, householdCashFlowPaise: 0 };
@@ -73,7 +74,8 @@ export function assess(input: {
   if (input.status === "failed") {
     return {
       type: "Reversal",
-      categoryID: CategoryID.uncategorized,
+      categoryID: null,
+      transferSubtype: null,
       method: input.method,
       merchant: classified.merchant,
       flags: emptyFlags(),
@@ -105,10 +107,11 @@ export function assess(input: {
   if (input.status === "refunded") {
     return {
       type: "Refund",
-      categoryID: classified.categoryID,
+      categoryID: null,
+      transferSubtype: null,
       method: input.method,
       merchant: classified.merchant,
-      flags: accountingFlags("Refund", input.method, input.amountPaise, classified.categoryID),
+      flags: accountingFlags("Refund", input.method, input.amountPaise),
       requiresReview: true,
       requiresOriginalLink: true,
       reasons: ["Refunds are linked to an earlier expense when there is a clear match."],
@@ -119,13 +122,14 @@ export function assess(input: {
   }
 
   if (input.isLiabilitySettlement) {
-    const category = CategoryID.creditCardPayment;
+    const transferSubtype = "creditCardPayment" as const;
     return {
       type: "Transfer",
-      categoryID: category,
+      categoryID: null,
+      transferSubtype,
       method: input.method === "Other" ? "Credit Card" : input.method,
       merchant: "Credit card payment",
-      flags: accountingFlags("Transfer", input.method, input.amountPaise, category),
+      flags: accountingFlags("Transfer", input.method, input.amountPaise, transferSubtype),
       requiresReview: false,
       requiresOriginalLink: false,
       reasons: [],
@@ -136,10 +140,11 @@ export function assess(input: {
   }
 
   if (input.isCashWithdrawal) {
-    const category = CategoryID.cashWithdrawal;
+    const transferSubtype = "cashWithdrawal" as const;
     return {
       type: "Transfer",
-      categoryID: category,
+      categoryID: null,
+      transferSubtype,
       method: input.method === "Other" ? "Debit Card" : input.method,
       merchant: "ATM withdrawal",
       flags: accountingFlags("Transfer", input.method, input.amountPaise, category),
@@ -153,10 +158,11 @@ export function assess(input: {
   }
 
   if (input.isOwnAccount) {
-    const category = CategoryID.transfers;
+    const transferSubtype = "ownAccount" as const;
     return {
       type: "Transfer",
-      categoryID: category,
+      categoryID: null,
+      transferSubtype: null,
       method: input.method,
       merchant: "Own account",
       flags: accountingFlags("Transfer", input.method, input.amountPaise, category),
@@ -170,14 +176,14 @@ export function assess(input: {
   }
 
   if (input.isInvestment) {
-    const category = input.isSIP ? CategoryID.sip : CategoryID.investments;
+
     const resolvedMethod = input.method === "Other" ? "Investment" : input.method;
     return {
       type: "Investment",
       categoryID: category,
       method: resolvedMethod,
       merchant: classified.merchant === "Unknown" ? (input.isSIP ? "SIP" : "Investment") : classified.merchant,
-      flags: accountingFlags("Investment", resolvedMethod, input.amountPaise, category),
+      flags: accountingFlags("Investment", resolvedMethod, input.amountPaise),
       requiresReview: false,
       requiresOriginalLink: false,
       reasons: [],
@@ -206,10 +212,11 @@ export function assess(input: {
   if (input.direction === "credit" && input.isIncomeHint && !input.isP2P) {
     return {
       type: "Income",
-      categoryID: CategoryID.income,
+      categoryID: null,
+      transferSubtype: null,
       method: input.method,
       merchant: classified.merchant === "Unknown" ? "Income" : classified.merchant,
-      flags: accountingFlags("Income", input.method, input.amountPaise, CategoryID.income),
+      flags: accountingFlags("Income", input.method, input.amountPaise),
       requiresReview: false,
       requiresOriginalLink: false,
       reasons: [],
@@ -241,7 +248,7 @@ export function assess(input: {
       categoryID: CategoryID.uncategorized,
       method: input.method,
       merchant: classified.merchant,
-      flags: accountingFlags("Expense", input.method, input.amountPaise, CategoryID.uncategorized),
+      flags: accountingFlags("Expense", input.method, input.amountPaise),
       requiresReview: true,
       requiresOriginalLink: false,
       reasons: ["Debit or credit could not be read. Nothing was auto-confirmed."],
@@ -278,9 +285,10 @@ function expense(
   return {
     type: "Expense",
     categoryID,
+    transferSubtype: null,
     method,
     merchant,
-    flags: accountingFlags("Expense", method, amountPaise, categoryID),
+    flags: accountingFlags("Expense", method, amountPaise),
     requiresReview: !certain,
     requiresOriginalLink: false,
     reasons,
