@@ -322,11 +322,11 @@ export class IngestionPipeline {
     });
     if (input.forcedType) assessment.type = input.forcedType;
     if (input.forcedTransferSubtype) assessment.transferSubtype = input.forcedTransferSubtype;
-    if (input.forcedCategoryID && this.catalog.contains(input.forcedCategoryID)) {
-      assessment.categoryID = input.forcedCategoryID;
-      assessment.flags = accountingFlags(assessment.type, assessment.method, amount, assessment.transferSubtype);
-      assessment.requiresReview = false;
-    }
+    if (assessment.type !== "Expense") assessment.categoryID = null;
+    else if (input.forcedCategoryID && this.catalog.contains(input.forcedCategoryID)) assessment.categoryID = input.forcedCategoryID;
+    if (assessment.type !== "Transfer") assessment.transferSubtype = null;
+    assessment.flags = accountingFlags(assessment.type, assessment.method, amount, assessment.transferSubtype);
+    if (input.forcedType || input.forcedCategoryID || input.forcedTransferSubtype) assessment.requiresReview = false;
 
     const newID = newId();
     const reasons = [...assessment.reasons];
