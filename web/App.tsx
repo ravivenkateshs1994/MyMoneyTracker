@@ -4898,13 +4898,13 @@ function DayGroup({ title, rows, session, onOpen }: { title: string; rows: Trans
         </span>
       </div>
       {rows.map((txn) => {
-        const name = session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID;
+        const name = txn.categoryID ? session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID : txn.transactionType === "Transfer" ? txn.transferSubtype === "creditCardPayment" ? "Credit-card payment" : txn.transferSubtype === "cashWithdrawal" ? "Cash withdrawal" : "Own-account transfer" : txn.transactionType;
         const kind = paymentKind(txn);
         return (
           <button key={txn.id} className={`txn txn-kind-${kind}`} style={{ width: "100%", borderLeft: 0, borderRight: 0, borderTop: 0, color: "inherit" }} onClick={() => onOpen?.(txn.id)}>
             <span className="txn-ico-wrap">
-              <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID) }}>
-                <CategoryIcon category={`${name} ${txn.categoryID}`} size={16} />
+              <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID ?? txn.transactionType) }}>
+                <CategoryIcon category={`${name} ${txn.categoryID ?? txn.transactionType}`} size={16} />
               </span>
               <span className={`txn-dir-badge ${kind}`} aria-hidden="true">
                 {kind === "received" ? <ArrowDownLeftIcon size={9} /> : kind === "spent" ? <ArrowUpRightIcon size={9} /> : <RepeatIcon size={9} />}
