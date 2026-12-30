@@ -223,8 +223,11 @@ export function parseIngestText(
   const learnedCategoryID = (key: string) => corrections.find((item) => item.merchantKey === key)?.categoryID ?? null;
 
   const catalog = new CategoryCatalog(categories);
+  const isDezervPaymentEmail =
+    /dezerv\s+distribution\s+services\s+private\s+limited/i.test(text) &&
+    /(?:paid\s+successfully|payment\s+successful)/i.test(text);
   const looksLikeBankSms =
-    /\b(debited|credited|a\/c|acct|upi|vpa|rs\.?|inr|₹|card|spent|avl\s*bal|utr|ref\s*no)\b/i.test(text) &&
+    (isDezervPaymentEmail || /\b(debited|credited|a\/c|acct|upi|vpa|rs\.?|inr|card|spent|avl\s*bal|utr|ref\s*no)\b/i.test(text) || /₹\s*\d/i.test(text)) &&
     text.length > 24;
 
   if (looksLikeBankSms) {
