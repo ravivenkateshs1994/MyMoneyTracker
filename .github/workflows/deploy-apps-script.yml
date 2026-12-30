@@ -1,0 +1,35 @@
+name: Deploy Gmail Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/gmail-ingest.gs"
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Verify before Apps Script deployment
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Validate deployment script
+        run: node --check scripts/deploy-apps-script.mjs
+      - name: Deploy Gmail ingestion script
+        run: node scripts/deploy-apps-script.mjs
+        env:
+          APPS_SCRIPT_PROJECT_ID: "1hAx7-EGl8rPUFjc0qiBFAgArBsW3XCCtYiV5FAK5MZTQI5a6NVe5oGmN"
+          CLASP_CLIENT_ID: ${{ secrets.CLASP_CLIENT_ID }}
+          CLASP_CLIENT_SECRET: ${{ secrets.CLASP_CLIENT_SECRET }}
+          CLASP_REFRESH_TOKEN: ${{ secrets.CLASP_REFRESH_TOKEN }}
