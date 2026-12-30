@@ -326,7 +326,12 @@ export class IngestionPipeline {
     else if (input.forcedCategoryID && this.catalog.contains(input.forcedCategoryID)) assessment.categoryID = input.forcedCategoryID;
     if (assessment.type !== "Transfer") assessment.transferSubtype = null;
     assessment.flags = accountingFlags(assessment.type, assessment.method, amount, assessment.transferSubtype);
-    if (input.forcedType || input.forcedCategoryID || input.forcedTransferSubtype) assessment.requiresReview = false;
+    if (input.forcedType === "Reversal") {
+      assessment.requiresReview = true;
+      assessment.requiresOriginalLink = true;
+    } else if (input.forcedType || input.forcedCategoryID || input.forcedTransferSubtype) {
+      assessment.requiresReview = false;
+    }
 
     const newID = newId();
     const reasons = [...assessment.reasons];
