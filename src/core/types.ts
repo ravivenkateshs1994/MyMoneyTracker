@@ -1,6 +1,7 @@
 /** Integer money. 100 paise = 1 rupee. Never store currency as a float. */
 
 export type TransactionType = "Expense" | "Income" | "Investment" | "Transfer" | "Refund" | "Reversal";
+export type TransferSubtype = "ownAccount" | "creditCardPayment" | "cashWithdrawal";
 export type PaymentMethod =
   | "UPI"
   | "Debit Card"
@@ -58,7 +59,8 @@ export interface Transaction {
   amountPaise: number;
   currencyCode: string;
   merchant: string;
-  categoryID: string;
+  categoryID: string | null;
+  transferSubtype: TransferSubtype | null;
   subcategory: string | null;
   paymentMethod: PaymentMethod;
   transactionType: TransactionType;
@@ -275,7 +277,8 @@ export interface ManualCashEntry {
   amountPaise: number;
   currencyCode: string;
   merchant: string;
-  categoryID: string;
+  categoryID: string | null;
+  transferSubtype?: TransferSubtype | null;
   transactionType: TransactionType;
   transactionDate: string;
   notes: string | null;
@@ -537,7 +540,8 @@ export interface RestorePreview {
 
 export interface Assessment {
   type: TransactionType;
-  categoryID: string;
+  categoryID: string | null;
+  transferSubtype: TransferSubtype | null;
   method: PaymentMethod;
   merchant: string;
   flags: AccountingFlags;
@@ -549,7 +553,7 @@ export interface Assessment {
   learningKey: string;
 }
 
-export const LEDGER_SCHEMA_VERSION = 1;
+export const LEDGER_SCHEMA_VERSION = 2;
 export const LEDGER_EDITION = "personal-local";
 export const LEGACY_LEDGER_EDITION = "personal-iphone";
 export const ENGINE_VERSION = "0.1.0";
