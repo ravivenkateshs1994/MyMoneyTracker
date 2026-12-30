@@ -438,6 +438,30 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--peri-border);
 }
 
+/* Native date controls can exceed their grid cell on mobile browsers.
+   Keep every date field inside its parent across forms and dialogs. */
+input[type="date"] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  inline-size: 100%;
+  padding-inline: 10px;
+  font-size: 16px;
+}
+.settings-grid-2 > *,
+.settings-field,
+.field {
+  min-width: 0;
+}
+.settings-grid-2 input[type="date"],
+.settings-field input[type="date"],
+.field input[type="date"] {
+  width: 100%;
+  max-width: 100%;
+}
+
 .primary {
   width: 100%;
   border: 0;
