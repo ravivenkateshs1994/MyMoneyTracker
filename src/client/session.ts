@@ -147,7 +147,8 @@ export class LedgerSession {
     patch: {
       amountPaise?: number;
       merchant?: string;
-      categoryID?: string;
+      categoryID?: string | null;
+      transferSubtype?: TransferSubtype | null;
       transactionType?: TransactionType;
       paymentMethod?: PaymentMethod;
       transactionDate?: string;
