@@ -2483,13 +2483,13 @@ function PlanScreen({ session, refresh, page, setPage, onLock }: { session: Ledg
   );
 }
 
-function AddSheet({ session, refresh, onClose, initialMode, initialMethod }: { session: LedgerSession; refresh: () => void; onClose: () => void; initialMode?: "quick" | "manual" | "import"; initialMethod?: PaymentMethod }) {
+function AddSheet({ session, refresh, onClose, initialMode, initialMethod, scope = "savings" }: { session: LedgerSession; refresh: () => void; onClose: () => void; initialMode?: "quick" | "manual" | "import"; initialMethod?: PaymentMethod; scope?: "savings" | "card" }) {
   const [mode, setMode] = useState<"quick" | "manual" | "import">(initialMode ?? "quick");
   const [importKind, setImportKind] = useState<"account" | "card">("account");
   const [text, setText] = useState("");
   const [message, setMessage] = useState("");
-  const cards = session.state.creditCards;
-  const cardMatch = text.trim() ? matchCard(text, cards) : null;
+  const cards = scope === "card" ? session.state.creditCards : [];
+  const cardMatch = scope === "card" && text.trim() ? matchCard(text, cards) : null;
   const preview = text.trim() ? parseTypedPayment(cardMatch?.rest ?? text, nowIso(), new CategoryCatalog(session.state.categories)) : null;
   const categoryName = preview ? session.state.categories.find((item) => item.id === preview.categoryID)?.name ?? preview.categoryID : "";
   const quickCard = preview
@@ -2504,7 +2504,7 @@ function AddSheet({ session, refresh, onClose, initialMode, initialMethod }: { s
       merchant: preview.merchant,
       categoryID: preview.categoryID,
       transactionType: preview.transactionType,
-      paymentMethod: quickCard ? "Credit Card" : preview.paymentMethod,
+      paymentMethod: scope === "card" ? "Credit Card" : (preview.paymentMethod === "Credit Card" ? "UPI" : preview.paymentMethod),
       cardLast4: quickCard?.last4 ?? null,
       transactionDate: preview.transactionDate,
       notes: null,
@@ -2563,7 +2563,7 @@ function AddSheet({ session, refresh, onClose, initialMode, initialMethod }: { s
           </div>
         ) : null}
 
-        {mode === "manual" ? <ManualFields session={session} refresh={refresh} onSaved={onClose} defaultMethod={initialMethod} /> : null}
+        {mode === "manual" ? <ManualFields session={session} refresh={refresh} onSaved={onClose} defaultMethod={initialMethod} scope={scope} /> : null}
 
         {mode === "import" ? (
           <div>
@@ -2586,10 +2586,10 @@ function AddSheet({ session, refresh, onClose, initialMode, initialMethod }: { s
   );
 }
 
-function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: LedgerSession; refresh: () => void; onSaved: () => void; defaultMethod?: PaymentMethod }) {
+function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savings" }: { session: LedgerSession; refresh: () => void; onSaved: () => void; defaultMethod?: PaymentMethod; scope?: "savings" | "card" }) {
   const [type, setType] = useState<TransactionType>("Expense");
-  const [method, setMethod] = useState<PaymentMethod>(defaultMethod ?? "UPI");
-  const [cardLast4, setCardLast4] = useState<string | null>(null);
+  const [method, setMethod] = useState<PaymentMethod>(defaultMethod ?? (scope === "card" ? "Credit Card" : "UPI"));
+  const [cardLast4, setCardLast4] = useState<string | null>(scope === "card" ? session.state.creditCards[0]?.last4 ?? null : null);
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
   const todayParts = indiaParts(nowIso());
@@ -2697,6 +2697,7 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
           <label htmlFor="manual-method">Paid with</label>
           <MethodSelect
             session={session}
+            scope={scope}
             id="manual-method"
             method={method}
             cardLast4={cardLast4}
@@ -3348,6 +3349,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
           onClose={() => setAddingCardPayment(false)}
           initialMode="manual"
           initialMethod="Credit Card"
+          scope="card"
         />
       ) : null}
       {editTxn ? <EditSheet session={session} transaction={editTxn} refresh={refresh} onClose={() => setEditTxnId(null)} /> : null}
@@ -4982,8 +4984,9 @@ function cardLabel(session: LedgerSession, last4: string | null): string | null 
   return card ? `${card.name} ··${last4}` : `Card ··${last4}`;
 }
 
-function MethodSelect({ session, id, method, cardLast4, onChange }: {
+function MethodSelect({ session, id, method, cardLast4, onChange, scope = "all" }: {
   session: LedgerSession;
+  scope?: "all" | "savings" | "card";
   id: string;
   method: PaymentMethod;
   cardLast4: string | null;
@@ -5001,14 +5004,14 @@ function MethodSelect({ session, id, method, cardLast4, onChange }: {
         else onChange(next as PaymentMethod, null);
       }}
     >
-      {cards.length > 0 ? (
+      {scope !== "savings" && cards.length > 0 ? (
         <optgroup label="Your credit cards">
           {cards.map((card) => <option key={card.id} value={`card:${card.last4}`}>{card.name} ··{card.last4}</option>)}
         </optgroup>
       ) : null}
-      <optgroup label="Other methods">
-        {METHODS.map((item) => <option key={item} value={item}>{item === "Credit Card" && cards.length > 0 ? "Credit Card (other)" : item}</option>)}
-      </optgroup>
+      {scope !== "card" ? <optgroup label="Other methods">
+        {METHODS.filter((item) => scope !== "savings" || item !== "Credit Card").map((item) => <option key={item} value={item}>{item === "Credit Card" && cards.length > 0 ? "Credit Card (other)" : item}</option>)}
+      </optgroup> : null}
     </select>
   );
 }
