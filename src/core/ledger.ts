@@ -10,6 +10,8 @@ import type {
   Transaction,
 } from "./types";
 import { LEDGER_EDITION, LEDGER_SCHEMA_VERSION, LEGACY_LEDGER_EDITION } from "./types";
+import { accountingFlags } from "./accounting";
+import { CategoryID } from "./category";
 
 export class PersonalLedgerError extends Error {
   code: "unsupportedSchema" | "unsupportedEdition" | "unsupportedCurrency" | "invalidPayload";
@@ -61,8 +63,30 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
   for (const std of base.categories) {
     if (!existingIds.has(std.id)) existingCategories.push(std);
   }
+  const migrateTransaction = (raw: Transaction): Transaction => {
+    const legacyCategory = raw.categoryID;
+    const inferredSubtype =
+      raw.transferSubtype ??
+      (legacyCategory === CategoryID.creditCardPayment ? "creditCardPayment" :
+        legacyCategory === CategoryID.cashWithdrawal ? "cashWithdrawal" :
+          legacyCategory === CategoryID.transfers ? "ownAccount" : null);
+    const categoryID = raw.transactionType === "Expense" ? legacyCategory ?? CategoryID.uncategorized : null;
+    const transferSubtype = raw.transactionType === "Transfer" ? inferredSubtype ?? "ownAccount" : null;
+    return {
+      ...raw,
+      categoryID,
+      transferSubtype,
+      flags: accountingFlags(raw.transactionType, raw.paymentMethod, raw.amountPaise, transferSubtype),
+    };
+  };
+  const transactions = (state.transactions ?? []).map(migrateTransaction);
+  const migratedByID = new Map(transactions.map((txn) => [txn.id, txn]));
+  const reviewItems = (state.reviewItems ?? []).map((item) => ({
+    ...item,
+    transaction: migratedByID.get(item.transaction.id) ?? migrateTransaction(item.transaction),
+  }));
   return {
-    schemaVersion: state.schemaVersion ?? base.schemaVersion,
+    schemaVersion: LEDGER_SCHEMA_VERSION,
     edition: state.edition === LEGACY_LEDGER_EDITION || !state.edition ? LEDGER_EDITION : state.edition,
     exportedAt: state.exportedAt || base.exportedAt,
     categories: existingCategories,
@@ -71,8 +95,8 @@ export function normalizeLedger(state: PersonalLedgerState): PersonalLedgerState
     incomeSources: state.incomeSources ?? [],
     savingsStartingBalance: state.savingsStartingBalance ?? null,
     savingsAccount: state.savingsAccount ?? null,
-    transactions: state.transactions ?? [],
-    reviewItems: state.reviewItems ?? [],
+    transactions,
+    reviewItems,
     merchantCorrections: state.merchantCorrections ?? [],
     budgets: state.budgets ?? [],
     goals: state.goals ?? [],
