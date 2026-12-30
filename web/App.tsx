@@ -2596,15 +2596,10 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
   const defaultDate = `${todayParts.year}-${String(todayParts.month).padStart(2, "0")}-${String(todayParts.day).padStart(2, "0")}`;
   const [date, setDate] = useState(defaultDate);
   const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
+  const [transferSubtype, setTransferSubtype] = useState<"ownAccount" | "creditCardPayment" | "cashWithdrawal">("ownAccount");
   const [error, setError] = useState("");
-  const categories = session.state.categories.filter(
-    (item) =>
-      item.group === "consumption" ||
-      item.id === CategoryID.cashWithdrawal ||
-      item.id === CategoryID.creditCardPayment ||
-      item.isCustom,
-  );
-  const isCardPayment = categoryID === CategoryID.creditCardPayment;
+  const categories = session.state.categories.filter((item) => item.group === "consumption");
+  const isCardPayment = type === "Transfer" && transferSubtype === "creditCardPayment";
 
   const save = async () => {
     const paise = parsePaise(amount);
@@ -2613,8 +2608,8 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
     const parsed = yyyy && mm && dd ? parseBankDate(`${dd}-${mm}-${yyyy}`) : parseBankDate(date);
     if (!parsed) { setError("Pick a valid date."); return; }
     setError("");
-    const isWithdrawal = categoryID === CategoryID.cashWithdrawal;
-    const isBillPayment = categoryID === CategoryID.creditCardPayment;
+    const isWithdrawal = type === "Transfer" && transferSubtype === "cashWithdrawal";
+    const isBillPayment = type === "Transfer" && transferSubtype === "creditCardPayment";
     const selectedCardLast4 =
       method === "Credit Card" && !cardLast4 && session.state.creditCards.length === 1
         ? session.state.creditCards[0].last4
@@ -2631,8 +2626,9 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
       amountPaise: paise,
       currencyCode: "INR",
       merchant: merchant.trim() || (isWithdrawal ? "ATM withdrawal" : isBillPayment ? "Credit card bill payment" : "Payment"),
-      categoryID,
-      transactionType: isWithdrawal || isBillPayment ? "Transfer" : type,
+      categoryID: type === "Expense" ? categoryID : null,
+      transactionType: type,
+      transferSubtype: type === "Transfer" ? transferSubtype : null,
       paymentMethod: method,
       cardLast4: method === "Credit Card" ? selectedCardLast4 : null,
       transactionDate: parsed,
@@ -2646,14 +2642,14 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
 
   return (
     <div className="manual-form">
-      {!isCardPayment ? <div className="settings-field">
+      {<div className="settings-field">
         <label>Type</label>
         <div className="wrap">
           {(["Expense", "Income", "Transfer", "Investment", "Refund"] as TransactionType[]).map((item) => (
             <button key={item} type="button" className={`pill ${type === item ? "active" : ""}`} onClick={() => setType(item)}>{item}</button>
           ))}
         </div>
-      </div> : <p className="caption">A credit card bill payment is recorded as a transfer and reduces the selected card's outstanding amount.</p>}
+      </div> }
 
       <div className="settings-grid-2">
         <div className="settings-field">
@@ -2686,7 +2682,7 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
           onChange={(event) => {
             setMerchant(event.target.value);
             const classified = classifyMerchant(event.target.value, new CategoryCatalog(session.state.categories), () => null);
-            if (classified.isCertain) setCategoryID(classified.categoryID);
+            if (type === "Expense" && classified.isCertain) setCategoryID(classified.categoryID);
           }}
           placeholder="e.g. Swiggy, Uber, Electricity bill"
         />
@@ -2704,12 +2700,19 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
             onChange={(nextMethod, nextCard) => { setMethod(nextMethod); setCardLast4(nextCard); }}
           />
         </div>
-        <div className="settings-field">
-          <label htmlFor="manual-category">Category</label>
+        {type === "Expense" ? <div className="settings-field">
+          <label htmlFor="manual-category">Expense category</label>
           <select id="manual-category" value={categoryID} onChange={(event) => setCategoryID(event.target.value)}>
             {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
-        </div>
+        </div> : type === "Transfer" ? <div className="settings-field">
+          <label htmlFor="manual-transfer-subtype">Transfer type</label>
+          <select id="manual-transfer-subtype" value={transferSubtype} onChange={(event) => setTransferSubtype(event.target.value as typeof transferSubtype)}>
+            <option value="ownAccount">Own-account transfer</option>
+            <option value="creditCardPayment">Credit-card payment</option>
+            <option value="cashWithdrawal">Cash withdrawal</option>
+          </select>
+        </div> : <div className="settings-field"><label>Category</label><p className="caption">No expense category applies to {type.toLowerCase()} transactions.</p></div>}
       </div>
 
       {error ? <p className="warn" style={{ margin: 0 }}>{error}</p> : null}
