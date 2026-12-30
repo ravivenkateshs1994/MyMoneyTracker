@@ -296,6 +296,7 @@ const RULES: Rule[] = [
   { keyword: "kuvera", categoryID: CategoryID.investments, canonicalName: "Kuvera" },
   { keyword: "gullak", categoryID: CategoryID.investments, canonicalName: "Gullak" },
   { keyword: "groww", categoryID: CategoryID.investments, canonicalName: "Groww" },
+  { keyword: "dezerv", categoryID: CategoryID.investments, canonicalName: "Dezerv" },
   { keyword: "iwish", categoryID: CategoryID.investments, canonicalName: "iWish" },
   { keyword: "demat", categoryID: CategoryID.investments, canonicalName: null },
   { keyword: "iccl", categoryID: CategoryID.investments, canonicalName: null },
