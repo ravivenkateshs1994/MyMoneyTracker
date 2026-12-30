@@ -25,7 +25,7 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 25_000,
         merchant: "Swiggy",
-        categoryID: CategoryID.food,
+        categoryID: null,
         transactionType: "Refund",
         paymentMethod: "UPI",
         transactionDate: testDate(2026, 12, 22),
@@ -50,7 +50,7 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 4_000,
         merchant: "Swiggy",
-        categoryID: CategoryID.food,
+        categoryID: null,
         transactionType: "Reversal",
         paymentMethod: "UPI",
         transactionDate: testDate(2026, 12, 22),
