@@ -2598,8 +2598,13 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
   const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
   const [error, setError] = useState("");
   const categories = session.state.categories.filter(
-    (item) => item.group === "consumption" || item.id === CategoryID.cashWithdrawal || item.isCustom,
+    (item) =>
+      item.group === "consumption" ||
+      item.id === CategoryID.cashWithdrawal ||
+      item.id === CategoryID.creditCardPayment ||
+      item.isCustom,
   );
+  const isCardPayment = categoryID === CategoryID.creditCardPayment;
 
   const save = async () => {
     const paise = parsePaise(amount);
@@ -2609,17 +2614,23 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
     if (!parsed) { setError("Pick a valid date."); return; }
     setError("");
     const isWithdrawal = categoryID === CategoryID.cashWithdrawal;
-    session.addManual({
+    const isBillPayment = categoryID === CategoryID.creditCardPayment;
+    if (isBillPayment && (method !== "Credit Card" || !cardLast4)) {
+      setError("Choose the credit card whose bill you are paying.");
+      return;
+    }
+    const outcome = session.addManual({
       amountPaise: paise,
       currencyCode: "INR",
-      merchant: merchant.trim() || (isWithdrawal ? "ATM withdrawal" : "Payment"),
+      merchant: merchant.trim() || (isWithdrawal ? "ATM withdrawal" : isBillPayment ? "Credit card bill payment" : "Payment"),
       categoryID,
-      transactionType: isWithdrawal ? "Transfer" : type,
+      transactionType: isWithdrawal || isBillPayment ? "Transfer" : type,
       paymentMethod: method,
       cardLast4: method === "Credit Card" ? cardLast4 : null,
       transactionDate: parsed,
       notes: null,
     });
+    if (outcome.kind === "rejected") { setError(outcome.reason); return; }
     await session.persist();
     refresh();
     onSaved();
@@ -2627,14 +2638,14 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
 
   return (
     <div className="manual-form">
-      <div className="settings-field">
+      {!isCardPayment ? <div className="settings-field">
         <label>Type</label>
         <div className="wrap">
           {(["Expense", "Income", "Transfer", "Investment", "Refund"] as TransactionType[]).map((item) => (
             <button key={item} type="button" className={`pill ${type === item ? "active" : ""}`} onClick={() => setType(item)}>{item}</button>
           ))}
         </div>
-      </div>
+      </div> : <p className="caption">A credit card bill payment is recorded as a transfer and reduces the selected card's outstanding amount.</p>}
 
       <div className="settings-grid-2">
         <div className="settings-field">

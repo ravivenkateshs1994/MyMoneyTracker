@@ -126,7 +126,11 @@ export class LedgerSession {
   }
 
   addManual(entry: ManualEntry): IngestionOutcome {
-    return this.pipeline.ingestManual(entry);
+    // Card bill payments are bank-side transfers linked to the target card.
+    const manualEntry = entry.categoryID === "credit-card-payment" && entry.cardLast4
+      ? { ...entry, transactionType: "Transfer" as const }
+      : entry;
+    return this.pipeline.ingestManual(manualEntry);
   }
 
   updateTransaction(
