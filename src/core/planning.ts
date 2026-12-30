@@ -148,6 +148,7 @@ function categoryTotalsFromRows(rows: Transaction[], catalog: CategoryCatalog): 
     const original = txn.linkedTransactionID ? rows.find((item) => item.id === txn.linkedTransactionID) : undefined;
     const id = original?.categoryID ?? txn.categoryID;
     if (!id) continue;
+    if (original && !original.flags.countsAsConsumptionExpense) continue;
     const reduced = (sums.get(id) ?? 0) - txn.amountPaise;
     sums.set(id, Math.max(0, reduced));
   }
@@ -176,6 +177,7 @@ export function categoryTotals(
     const original = txn.linkedTransactionID ? rows.find((item) => item.id === txn.linkedTransactionID) : undefined;
     const id = original?.categoryID ?? txn.categoryID;
     if (!id) continue;
+    if (original && !original.flags.countsAsConsumptionExpense) continue;
     const reduced = (sums.get(id) ?? 0) - txn.amountPaise;
     sums.set(id, Math.max(0, reduced));
   }
