@@ -2615,7 +2615,15 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
     setError("");
     const isWithdrawal = categoryID === CategoryID.cashWithdrawal;
     const isBillPayment = categoryID === CategoryID.creditCardPayment;
-    if (isBillPayment && (method !== "Credit Card" || !cardLast4)) {
+    const selectedCardLast4 =
+      method === "Credit Card" && !cardLast4 && session.state.creditCards.length === 1
+        ? session.state.creditCards[0].last4
+        : cardLast4;
+    if (method === "Credit Card" && !selectedCardLast4 && session.state.creditCards.length > 1) {
+      setError("Choose the specific credit card used for this expense.");
+      return;
+    }
+    if (isBillPayment && (method !== "Credit Card" || !selectedCardLast4)) {
       setError("Choose the credit card whose bill you are paying.");
       return;
     }
@@ -2626,7 +2634,7 @@ function ManualFields({ session, refresh, onSaved, defaultMethod }: { session: L
       categoryID,
       transactionType: isWithdrawal || isBillPayment ? "Transfer" : type,
       paymentMethod: method,
-      cardLast4: method === "Credit Card" ? cardLast4 : null,
+      cardLast4: method === "Credit Card" ? selectedCardLast4 : null,
       transactionDate: parsed,
       notes: null,
     });
