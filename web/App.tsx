@@ -2725,7 +2725,9 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
   const [amount, setAmount] = useState(String(transaction.amountPaise / 100));
   const [merchant, setMerchant] = useState(transaction.merchant);
   const [date, setDate] = useState(formatIndiaDate(transaction.transactionDate));
-  const [categoryID, setCategoryID] = useState(transaction.categoryID);
+  const [type, setType] = useState<TransactionType>(transaction.transactionType);
+  const [categoryID, setCategoryID] = useState<string>(transaction.categoryID ?? CategoryID.food);
+  const [transferSubtype, setTransferSubtype] = useState<NonNullable<Transaction['transferSubtype']>>(transaction.transferSubtype ?? 'ownAccount');
   const [method, setMethod] = useState<PaymentMethod>(transaction.paymentMethod);
   const [cardLast4, setCardLast4] = useState<string | null>(transaction.cardLast4);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -2757,7 +2759,7 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
             onChange={(nextMethod, nextCard) => { setMethod(nextMethod); setCardLast4(nextCard); }}
           />
         </Field>
-        <div className="wrap">{session.state.categories.map((category) => <button key={category.id} className={`pill ${categoryID === category.id ? "active" : ""}`} onClick={() => setCategoryID(category.id)}>{category.name}</button>)}</div>
+        <Field label="Transaction type"><select value={type} onChange={(event) => setType(event.target.value as TransactionType)}>{(["Expense", "Income", "Investment", "Transfer", "Refund", "Reversal"] as TransactionType[]).map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>{type === "Expense" ? <Field label="Expense category"><select value={categoryID} onChange={(event) => setCategoryID(event.target.value)}>{session.state.categories.filter((item) => item.group === "consumption").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field> : type === "Transfer" ? <Field label="Transfer type"><select value={transferSubtype} onChange={(event) => setTransferSubtype(event.target.value as typeof transferSubtype)}><option value="ownAccount">Own-account transfer</option><option value="creditCardPayment">Credit-card payment</option><option value="cashWithdrawal">Cash withdrawal</option></select></Field> : null}
         <button className="primary" onClick={async () => {
           const paise = parsePaise(amount);
           const parsed = parseBankDate(date);
@@ -2765,7 +2767,9 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
           session.updateTransaction(transaction.id, {
             amountPaise: paise,
             merchant,
-            categoryID,
+            categoryID: type === 'Expense' ? categoryID : null,
+            transactionType: type,
+            transferSubtype: type === 'Transfer' ? transferSubtype : null,
             transactionDate: parsed,
             paymentMethod: method,
             cardLast4: method === "Credit Card" ? cardLast4 : method === transaction.paymentMethod ? transaction.cardLast4 : null,
