@@ -169,7 +169,7 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 12_000,
         merchant: "Interest",
-        categoryID: CategoryID.income,
+        categoryID: null,
         transactionType: "Income",
         paymentMethod: "Bank Transfer",
         transactionDate: testDate(2026, 12, 31),
