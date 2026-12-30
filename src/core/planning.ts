@@ -591,7 +591,7 @@ export interface CashWalletSummary {
 }
 
 function isCashIn(txn: Transaction): boolean {
-  if (txn.flags.isCashWithdrawal) return true;
+  if (txn.flags.isCashWithdrawal || txn.transferSubtype === "cashWithdrawal") return true;
   return (
     txn.paymentMethod === "Cash" &&
     (txn.flags.countsAsIncome || txn.transactionType === "Income" || txn.transactionType === "Refund")
