@@ -190,6 +190,11 @@ function extractDate(text: string, fallbackIso: string): string {
     const parsed = parseBankDate(dmy[1]);
     if (parsed) return withIndiaTime(parsed, time);
   }
+  const dMonthY = text.match(/\b(\d{1,2})\s+((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*),?\s+(\d{4})\b/i);
+  if (dMonthY) {
+    const parsed = parseBankDate(`${dMonthY[1]}-${dMonthY[2]}-${dMonthY[3]}`);
+    if (parsed) return withIndiaTime(parsed, time);
+  }
   const mdy = text.match(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\s+(\d{1,2}),?\s+(\d{4})\b/i);
   if (mdy) {
     const parsed = parseBankDate(`${mdy[2]}-${mdy[1]}-${mdy[3]}`);
