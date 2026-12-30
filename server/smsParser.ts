@@ -235,6 +235,8 @@ export function parseIngestText(
       /\bpayment\b[^.;]{0,140}\breceived\b[^.;]{0,140}\bcredit\s*card\b/i.test(text) ||
       /\bcredit\s*card\b[^.;]{0,140}\bpayment\b[^.;]{0,140}\breceived\b/i.test(text);
     const transactionType = isCardPaymentReceived ? "Transfer" : detectType(text);
+    const isDezervInvestment = transactionType === "Investment" &&
+      /\\bdezerv\\s+distribution\\s+services\\s+private\\s+limited\\b/i.test(text);
     const detectedMethod = detectMethod(text, transactionType);
     const mentionedLast4 = extractCardLast4(text);
     // A debit card alert is savings-account activity, never a credit card
@@ -243,7 +245,9 @@ export function parseIngestText(
     const paymentMethod: PaymentMethod = matchedCard ? "Credit Card" : detectedMethod;
     const merchant = isCardPaymentReceived
       ? "Credit card payment"
-      : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment", emailIdentity);
+      : isDezervInvestment
+        ? "DEZERV DISTRIBUTION SERVICES PRIVATE LIMITED"
+        : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment", emailIdentity);
     const transactionDate = extractDate(text, referenceIso);
     const payee = extractPayee(text);
     const payeeClassification = payee ? classifyMerchant(payee, catalog, learnedCategoryID) : null;
@@ -259,9 +263,11 @@ export function parseIngestText(
         ? CategoryID.creditCardPayment
         : transactionType === "Income"
           ? CategoryID.income
-          : classified.categoryID,
+          : transactionType === "Investment" || transactionType === "Refund"
+            ? null
+            : classified.categoryID,
       transactionType,
-      paymentMethod,
+      paymentMethod: isDezervInvestment ? "Bank Transfer" : paymentMethod,
       transactionDate,
       transactionTimeKnown: extractTime(text) != null,
       notes: text.slice(0, 240),
