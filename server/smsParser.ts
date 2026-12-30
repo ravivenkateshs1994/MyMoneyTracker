@@ -94,6 +94,7 @@ function extractPayee(text: string): string | null {
 
 function extractReferenceID(text: string): string | null {
   const match =
+    text.match(/\bpayment\s*id\s*[:#-]?\s*(pay_[a-z0-9_]{4,40})\b/i) ??
     text.match(/\bUPI\s*:\s*([a-z0-9]{4,22})\b/i) ??
     text.match(/\bUPI\/(?:P2M|P2A|DR|CR)\/([a-z0-9]{4,22})(?:\/|\b)/i) ??
     text.match(
