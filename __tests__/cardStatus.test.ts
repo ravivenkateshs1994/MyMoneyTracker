@@ -31,6 +31,40 @@ describe("credit card balance from statements", () => {
     expect(session.state.creditCards[0].statementDuePaise).toBe(589_791);
   });
 
+  test("manual credit card expenses increase current bill due", () => {
+    const session = new LedgerSession(emptyLedger("2026-12-01T00:00:00.000Z"));
+    session.state.creditCards.push({
+      id: "c1",
+      name: "Amazon Pay",
+      last4: "3002",
+      limitPaise: 64_000_000,
+      billingDay: 12,
+      statementDate: "2026-12-12T06:30:00.000Z",
+      statementDuePaise: 589_791,
+      statementDueEstimated: false,
+    });
+
+    const result = session.addManual({
+      amountPaise: 125_050,
+      currencyCode: "INR",
+      merchant: "Swiggy",
+      categoryID: CategoryID.food,
+      transactionType: "Expense",
+      paymentMethod: "Credit Card",
+      cardLast4: null,
+      transactionDate: "2026-12-20T04:30:00.000Z",
+      notes: null,
+    });
+
+    expect(result.kind).toBe("confirmed");
+    if (result.kind !== "confirmed") throw new Error("Expected a confirmed manual card expense");
+    expect(result.transaction.cardLast4).toBe("3002");
+    expect(result.transaction.flags.countsAsConsumptionExpense).toBe(true);
+    expect(session.cardStatus(session.state.creditCards[0]).spentSincePaise).toBe(125_050);
+    expect(session.cardStatus(session.state.creditCards[0]).currentBalancePaise).toBe(714_841);
+    expect(session.cardStatus(session.state.creditCards[0]).outstandingPaise).toBe(589_791);
+  });
+
   test("manual credit card bill payments reduce statement outstanding and current balance", () => {
     const session = new LedgerSession(emptyLedger("2026-12-01T00:00:00.000Z"));
     session.state.creditCards.push({
