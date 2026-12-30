@@ -29,7 +29,7 @@ describe("Manual entries", () => {
         amountPaise: 80_000_00,
         currencyCode: "INR",
         merchant: "Salary",
-        categoryID: CategoryID.income,
+        categoryID: null,
         transactionType: "Income",
         paymentMethod: "Bank Transfer",
         transactionDate: testDate(2026, 12, 1),
@@ -38,6 +38,15 @@ describe("Manual entries", () => {
     );
     expect(income.transactionType).toBe("Income");
     expect(income.flags.countsAsIncome).toBe(true);
+    expect(income.categoryID).toBeNull();
+    const investment = confirmedOutcome(world.pipeline.ingestManual({ amountPaise: 25000, currencyCode: "INR", merchant: "Index fund", categoryID: null, transactionType: "Investment", paymentMethod: "Bank Transfer", transactionDate: testDate(2026, 12, 2), notes: null }));
+    expect(investment.categoryID).toBeNull();
+    expect(investment.flags.countsAsInvestment).toBe(true);
+    const ownTransfer = confirmedOutcome(world.pipeline.ingestManual({ amountPaise: 10000, currencyCode: "INR", merchant: "Savings transfer", categoryID: null, transferSubtype: "ownAccount", transactionType: "Transfer", paymentMethod: "Bank Transfer", transactionDate: testDate(2026, 12, 3), notes: null }));
+    expect(ownTransfer.categoryID).toBeNull();
+    expect(ownTransfer.flags.isOwnAccountTransfer).toBe(true);
+    expect(ownTransfer.flags.householdCashFlowPaise).toBe(0);
+    expect(world.pipeline.ingestManual({ amountPaise: 1000, currencyCode: "INR", merchant: "Invalid", categoryID: CategoryID.food, transactionType: "Income", paymentMethod: "UPI", transactionDate: testDate(2026, 12, 4), notes: null }).kind).toBe("rejected");
 
     const edited = world.pipeline.updateTransaction(expense.id, { amountPaise: 15_000, merchant: "Metro card" });
     expect(edited.amountPaise).toBe(15_000);
