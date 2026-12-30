@@ -9,6 +9,7 @@ function makeTxn(overrides: Partial<Transaction>): Transaction {
     currencyCode: "INR",
     merchant: "Swiggy",
     categoryID: "food",
+    transferSubtype: null,
     subcategory: null,
     paymentMethod: "UPI",
     transactionType: "Expense",
