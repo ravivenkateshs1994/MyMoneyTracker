@@ -125,7 +125,12 @@ export function statementFieldsFromRow(row: StatementRow): {
   fields.isCashWithdrawal =
     containsToken("atm", lowered) || lowered.includes("cash withdrawal") || containsToken("withdrawn", lowered);
   fields.isSIP = containsToken("sip", lowered) || lowered.includes("systematic investment");
-  fields.isInvestment = fields.isSIP || lowered.includes("mutual fund");
+  const merchantInvestmentMatch = bestMerchantMatch(narration);
+  fields.isInvestment =
+    fields.isSIP ||
+    lowered.includes("mutual fund") ||
+    merchantInvestmentMatch?.categoryID === "investments" ||
+    merchantInvestmentMatch?.categoryID === "sip";
   fields.isOwnAccountHint =
     lowered.includes("self transfer") || lowered.includes("own account") || lowered.includes("to self");
   fields.isBankCharge =
