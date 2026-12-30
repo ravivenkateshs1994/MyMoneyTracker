@@ -124,13 +124,15 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 500_000,
         merchant: "Credit card payment",
-        categoryID: CategoryID.creditCardPayment,
+        categoryID: null,
+        transferSubtype: "creditCardPayment",
         transactionType: "Transfer",
         paymentMethod: "Net Banking",
       }),
     );
     expect(payment.transactionType).toBe("Transfer");
-    expect(payment.categoryID).toBe(CategoryID.creditCardPayment);
+    expect(payment.categoryID).toBeNull();
+    expect(payment.transferSubtype).toBe("creditCardPayment");
     expect(payment.flags.isLiabilitySettlement).toBe(true);
     expect(payment.flags.countsAsConsumptionExpense).toBe(false);
 
@@ -138,7 +140,8 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 200_000,
         merchant: "Own transfer",
-        categoryID: CategoryID.transfers,
+        categoryID: null,
+        transferSubtype: "ownAccount",
         transactionType: "Transfer",
         paymentMethod: "Bank Transfer",
       }),
@@ -152,7 +155,7 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 8_000_000,
         merchant: "Salary",
-        categoryID: CategoryID.income,
+        categoryID: null,
         transactionType: "Income",
         paymentMethod: "Bank Transfer",
         transactionDate: testDate(2026, 12, 1),
@@ -160,7 +163,7 @@ describe("Pipeline accounting", () => {
     );
     expect(income.transactionType).toBe("Income");
     expect(income.amountPaise).toBe(8_000_000);
-    expect(income.categoryID).toBe(CategoryID.income);
+    expect(income.categoryID).toBeNull();
 
     const interest = confirmedOutcome(
       world.add({
@@ -190,14 +193,14 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 500_000,
         merchant: "GROWW NIPPON INDEX",
-        categoryID: CategoryID.sip,
+        categoryID: null,
         transactionType: "Investment",
         paymentMethod: "Bank Transfer",
         transactionDate: testDate(2026, 12, 5),
       }),
     );
     expect(sipTxn.transactionType).toBe("Investment");
-    expect(sipTxn.categoryID).toBe(CategoryID.sip);
+    expect(sipTxn.categoryID).toBeNull();
     expect(sipTxn.flags.countsAsConsumptionExpense).toBe(false);
     expect(sipTxn.flags.countsAsInvestment).toBe(true);
 
@@ -205,7 +208,8 @@ describe("Pipeline accounting", () => {
       world.add({
         amountPaise: 300_000,
         merchant: "ATM withdrawal",
-        categoryID: CategoryID.cashWithdrawal,
+        categoryID: null,
+        transferSubtype: "cashWithdrawal",
         transactionType: "Transfer",
         paymentMethod: "Debit Card",
       }),
