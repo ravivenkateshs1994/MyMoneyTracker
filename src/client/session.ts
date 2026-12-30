@@ -25,6 +25,7 @@ import type {
   RecurringRule,
   RestorePreview,
   TransactionType,
+  TransferSubtype,
 } from "../core/types";
 import { exportBackup, restoreBackup } from "../data/backup";
 import { loadLedger, saveLedger } from "./storage";
@@ -147,7 +148,8 @@ export class LedgerSession {
     patch: {
       amountPaise?: number;
       merchant?: string;
-      categoryID?: string;
+      categoryID?: string | null;
+      transferSubtype?: TransferSubtype | null;
       transactionType?: TransactionType;
       paymentMethod?: PaymentMethod;
       transactionDate?: string;

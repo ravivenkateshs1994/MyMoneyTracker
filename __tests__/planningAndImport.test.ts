@@ -17,7 +17,7 @@ describe("Planning and import", () => {
   test("category totals use the inclusive date window and net refunds", () => {
     const before = makeTransaction({ paise: 9_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 11, 30) });
     const spend = makeTransaction({ paise: 5_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 1) });
-    const refund = makeTransaction({ paise: 1_000, type: "Refund", category: CategoryID.food, date: testDate(2026, 12, 2) });
+    const refund = { ...makeTransaction({ paise: 1_000, type: "Refund", category: CategoryID.food, date: testDate(2026, 12, 2) }), linkedTransactionID: spend.id };
     const throughEnd = makeTransaction({ paise: 3_000, type: "Expense", category: CategoryID.shopping, date: testDate(2026, 12, 3) });
     const after = makeTransaction({ paise: 8_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 4) });
 

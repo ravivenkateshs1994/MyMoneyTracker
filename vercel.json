@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build",
+  "buildCommand": "npm test && npm run typecheck && npm run build",
   "outputDirectory": "dist",
   "crons": [
     { "path": "/api/cron/cash-reminder", "schedule": "30 14 * * *" }

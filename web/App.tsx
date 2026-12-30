@@ -2596,15 +2596,10 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
   const defaultDate = `${todayParts.year}-${String(todayParts.month).padStart(2, "0")}-${String(todayParts.day).padStart(2, "0")}`;
   const [date, setDate] = useState(defaultDate);
   const [categoryID, setCategoryID] = useState<string>(CategoryID.food);
+  const [transferSubtype, setTransferSubtype] = useState<"ownAccount" | "creditCardPayment" | "cashWithdrawal">("ownAccount");
   const [error, setError] = useState("");
-  const categories = session.state.categories.filter(
-    (item) =>
-      item.group === "consumption" ||
-      item.id === CategoryID.cashWithdrawal ||
-      item.id === CategoryID.creditCardPayment ||
-      item.isCustom,
-  );
-  const isCardPayment = categoryID === CategoryID.creditCardPayment;
+  const categories = session.state.categories.filter((item) => item.group === "consumption");
+  const isCardPayment = type === "Transfer" && transferSubtype === "creditCardPayment";
 
   const save = async () => {
     const paise = parsePaise(amount);
@@ -2613,8 +2608,8 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
     const parsed = yyyy && mm && dd ? parseBankDate(`${dd}-${mm}-${yyyy}`) : parseBankDate(date);
     if (!parsed) { setError("Pick a valid date."); return; }
     setError("");
-    const isWithdrawal = categoryID === CategoryID.cashWithdrawal;
-    const isBillPayment = categoryID === CategoryID.creditCardPayment;
+    const isWithdrawal = type === "Transfer" && transferSubtype === "cashWithdrawal";
+    const isBillPayment = type === "Transfer" && transferSubtype === "creditCardPayment";
     const selectedCardLast4 =
       method === "Credit Card" && !cardLast4 && session.state.creditCards.length === 1
         ? session.state.creditCards[0].last4
@@ -2631,8 +2626,9 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
       amountPaise: paise,
       currencyCode: "INR",
       merchant: merchant.trim() || (isWithdrawal ? "ATM withdrawal" : isBillPayment ? "Credit card bill payment" : "Payment"),
-      categoryID,
-      transactionType: isWithdrawal || isBillPayment ? "Transfer" : type,
+      categoryID: type === "Expense" ? categoryID : null,
+      transactionType: type,
+      transferSubtype: type === "Transfer" ? transferSubtype : null,
       paymentMethod: method,
       cardLast4: method === "Credit Card" ? selectedCardLast4 : null,
       transactionDate: parsed,
@@ -2646,14 +2642,14 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
 
   return (
     <div className="manual-form">
-      {!isCardPayment ? <div className="settings-field">
+      {<div className="settings-field">
         <label>Type</label>
         <div className="wrap">
           {(["Expense", "Income", "Transfer", "Investment", "Refund"] as TransactionType[]).map((item) => (
             <button key={item} type="button" className={`pill ${type === item ? "active" : ""}`} onClick={() => setType(item)}>{item}</button>
           ))}
         </div>
-      </div> : <p className="caption">A credit card bill payment is recorded as a transfer and reduces the selected card's outstanding amount.</p>}
+      </div> }
 
       <div className="settings-grid-2">
         <div className="settings-field">
@@ -2686,7 +2682,7 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
           onChange={(event) => {
             setMerchant(event.target.value);
             const classified = classifyMerchant(event.target.value, new CategoryCatalog(session.state.categories), () => null);
-            if (classified.isCertain) setCategoryID(classified.categoryID);
+            if (type === "Expense" && classified.isCertain) setCategoryID(classified.categoryID);
           }}
           placeholder="e.g. Swiggy, Uber, Electricity bill"
         />
@@ -2704,12 +2700,19 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
             onChange={(nextMethod, nextCard) => { setMethod(nextMethod); setCardLast4(nextCard); }}
           />
         </div>
-        <div className="settings-field">
-          <label htmlFor="manual-category">Category</label>
+        {type === "Expense" ? <div className="settings-field">
+          <label htmlFor="manual-category">Expense category</label>
           <select id="manual-category" value={categoryID} onChange={(event) => setCategoryID(event.target.value)}>
             {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
-        </div>
+        </div> : type === "Transfer" ? <div className="settings-field">
+          <label htmlFor="manual-transfer-subtype">Transfer type</label>
+          <select id="manual-transfer-subtype" value={transferSubtype} onChange={(event) => setTransferSubtype(event.target.value as typeof transferSubtype)}>
+            <option value="ownAccount">Own-account transfer</option>
+            <option value="creditCardPayment">Credit-card payment</option>
+            <option value="cashWithdrawal">Cash withdrawal</option>
+          </select>
+        </div> : <div className="settings-field"><label>Category</label><p className="caption">No expense category applies to {type.toLowerCase()} transactions.</p></div>}
       </div>
 
       {error ? <p className="warn" style={{ margin: 0 }}>{error}</p> : null}
@@ -2722,7 +2725,9 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
   const [amount, setAmount] = useState(String(transaction.amountPaise / 100));
   const [merchant, setMerchant] = useState(transaction.merchant);
   const [date, setDate] = useState(formatIndiaDate(transaction.transactionDate));
-  const [categoryID, setCategoryID] = useState(transaction.categoryID);
+  const [type, setType] = useState<TransactionType>(transaction.transactionType);
+  const [categoryID, setCategoryID] = useState<string>(transaction.categoryID ?? CategoryID.food);
+  const [transferSubtype, setTransferSubtype] = useState<NonNullable<Transaction['transferSubtype']>>(transaction.transferSubtype ?? 'ownAccount');
   const [method, setMethod] = useState<PaymentMethod>(transaction.paymentMethod);
   const [cardLast4, setCardLast4] = useState<string | null>(transaction.cardLast4);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -2754,7 +2759,7 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
             onChange={(nextMethod, nextCard) => { setMethod(nextMethod); setCardLast4(nextCard); }}
           />
         </Field>
-        <div className="wrap">{session.state.categories.map((category) => <button key={category.id} className={`pill ${categoryID === category.id ? "active" : ""}`} onClick={() => setCategoryID(category.id)}>{category.name}</button>)}</div>
+        <Field label="Transaction type"><select value={type} onChange={(event) => setType(event.target.value as TransactionType)}>{(["Expense", "Income", "Investment", "Transfer", "Refund", "Reversal"] as TransactionType[]).map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>{type === "Expense" ? <Field label="Expense category"><select value={categoryID} onChange={(event) => setCategoryID(event.target.value)}>{session.state.categories.filter((item) => item.group === "consumption").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field> : type === "Transfer" ? <Field label="Transfer type"><select value={transferSubtype} onChange={(event) => setTransferSubtype(event.target.value as typeof transferSubtype)}><option value="ownAccount">Own-account transfer</option><option value="creditCardPayment">Credit-card payment</option><option value="cashWithdrawal">Cash withdrawal</option></select></Field> : null}
         <button className="primary" onClick={async () => {
           const paise = parsePaise(amount);
           const parsed = parseBankDate(date);
@@ -2762,7 +2767,9 @@ function EditSheet({ session, transaction, refresh, onClose }: { session: Ledger
           session.updateTransaction(transaction.id, {
             amountPaise: paise,
             merchant,
-            categoryID,
+            categoryID: type === 'Expense' ? categoryID : null,
+            transactionType: type,
+            transferSubtype: type === 'Transfer' ? transferSubtype : null,
             transactionDate: parsed,
             paymentMethod: method,
             cardLast4: method === "Credit Card" ? cardLast4 : method === transaction.paymentMethod ? transaction.cardLast4 : null,
@@ -4891,13 +4898,13 @@ function DayGroup({ title, rows, session, onOpen }: { title: string; rows: Trans
         </span>
       </div>
       {rows.map((txn) => {
-        const name = session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID;
+        const name = txn.categoryID ? session.state.categories.find((item) => item.id === txn.categoryID)?.name ?? txn.categoryID : txn.transactionType === "Transfer" ? txn.transferSubtype === "creditCardPayment" ? "Credit-card payment" : txn.transferSubtype === "cashWithdrawal" ? "Cash withdrawal" : "Own-account transfer" : txn.transactionType;
         const kind = paymentKind(txn);
         return (
           <button key={txn.id} className={`txn txn-kind-${kind}`} style={{ width: "100%", borderLeft: 0, borderRight: 0, borderTop: 0, color: "inherit" }} onClick={() => onOpen?.(txn.id)}>
             <span className="txn-ico-wrap">
-              <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID) }}>
-                <CategoryIcon category={`${name} ${txn.categoryID}`} size={16} />
+              <span className="cat-badge" style={{ background: colorForCategory(txn.categoryID ?? txn.transactionType) }}>
+                <CategoryIcon category={`${name} ${txn.categoryID ?? txn.transactionType}`} size={16} />
               </span>
               <span className={`txn-dir-badge ${kind}`} aria-hidden="true">
                 {kind === "received" ? <ArrowDownLeftIcon size={9} /> : kind === "spent" ? <ArrowUpRightIcon size={9} /> : <RepeatIcon size={9} />}

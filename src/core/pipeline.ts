@@ -25,6 +25,7 @@ import type {
   Transaction,
   TransactionSource,
   TransactionType,
+  TransferSubtype,
 } from "./types";
 
 interface Interpretation {
@@ -104,9 +105,10 @@ export class IngestionPipeline {
     if (!Number.isInteger(entry.amountPaise) || entry.amountPaise <= 0) {
       return { kind: "rejected", reason: "Enter an amount greater than zero." };
     }
-    if (!this.catalog.contains(entry.categoryID)) {
-      return { kind: "rejected", reason: "Choose a category that exists in the catalog." };
-    }
+    if (entry.transactionType === "Expense" && (!entry.categoryID || !this.catalog.contains(entry.categoryID))) return { kind: "rejected", reason: "Choose an expense category." };
+    if (entry.transactionType !== "Expense" && entry.categoryID != null) return { kind: "rejected", reason: "Only expenses can have a category." };
+    if (entry.transactionType === "Transfer" && !entry.transferSubtype) return { kind: "rejected", reason: "Choose a transfer type." };
+    if (entry.transactionType !== "Transfer" && entry.transferSubtype) return { kind: "rejected", reason: "Transfer type is only valid for transfers." };
     const fields = emptyFields();
     fields.amountPaise = entry.amountPaise;
     fields.currencyCode = entry.currencyCode.toUpperCase();
@@ -118,15 +120,14 @@ export class IngestionPipeline {
     fields.referenceID = entry.bankReferenceID ?? null;
     fields.status = "posted";
     fields.direction = entry.transactionType === "Income" || entry.transactionType === "Refund" ? "credit" : "debit";
-    if (entry.categoryID === CategoryID.cashWithdrawal) fields.isCashWithdrawal = true;
-    if (entry.categoryID === CategoryID.creditCardPayment) {
+    if (entry.transferSubtype === "cashWithdrawal") fields.isCashWithdrawal = true;
+    if (entry.transferSubtype === "creditCardPayment") {
       fields.isLiabilitySettlement = true;
       // Treat the bank-side payment as a credit against the linked card.
       fields.direction = "credit";
     }
-    if (entry.categoryID === CategoryID.transfers) fields.isOwnAccountHint = true;
-    if (entry.categoryID === CategoryID.sip || entry.transactionType === "Investment") fields.isInvestment = true;
-    if (entry.categoryID === CategoryID.sip) fields.isSIP = true;
+    if (entry.transferSubtype === "ownAccount") fields.isOwnAccountHint = true;
+    if (entry.transactionType === "Investment") fields.isInvestment = true;
     if (entry.transactionType === "Income") fields.isIncomeHint = true;
     const note = entry.notes ? cleanedDisplay(entry.notes) : null;
     const existing = this.repository.all();
@@ -139,7 +140,8 @@ export class IngestionPipeline {
       userEntered: true,
       forceReview: false,
       noteOverride: note === "Unknown" ? null : note,
-      forcedCategoryID: entry.categoryID,
+      forcedCategoryID: entry.categoryID ?? undefined,
+      forcedTransferSubtype: entry.transferSubtype ?? undefined,
       forcedType: entry.transactionType,
     });
     this.apply(result);
@@ -151,7 +153,8 @@ export class IngestionPipeline {
     patch: {
       amountPaise?: number;
       merchant?: string;
-      categoryID?: string;
+      categoryID?: string | null;
+      transferSubtype?: TransferSubtype | null;
       transactionType?: TransactionType;
       paymentMethod?: PaymentMethod;
       transactionDate?: string;
@@ -168,26 +171,28 @@ export class IngestionPipeline {
       txn.amountPaise = patch.amountPaise;
     }
     if (patch.merchant != null) txn.merchant = cleanedDisplay(patch.merchant);
-    if (patch.categoryID != null) {
-      if (!this.catalog.contains(patch.categoryID)) throw new StoreError("Unknown category.");
-      txn.categoryID = patch.categoryID;
-    }
     if (patch.transactionType != null) txn.transactionType = patch.transactionType;
+    if (patch.categoryID !== undefined) txn.categoryID = patch.categoryID;
+    if (patch.transferSubtype !== undefined) txn.transferSubtype = patch.transferSubtype;
+    if (txn.transactionType === "Expense" && (!txn.categoryID || !this.catalog.contains(txn.categoryID))) throw new StoreError("Choose a valid expense category.");
+    if (txn.transactionType !== "Expense") txn.categoryID = null;
+    if (txn.transactionType === "Transfer" && !txn.transferSubtype) throw new StoreError("Choose a transfer type.");
+    if (txn.transactionType !== "Transfer") txn.transferSubtype = null;
     if (patch.paymentMethod != null) txn.paymentMethod = patch.paymentMethod;
     if (patch.transactionDate != null) txn.transactionDate = patch.transactionDate;
     if (patch.notes !== undefined) txn.notes = patch.notes;
     if (patch.cardLast4 !== undefined) txn.cardLast4 = patch.cardLast4;
     txn.direction = txn.transactionType === "Income" || txn.transactionType === "Refund" ? "credit" : "debit";
-    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.categoryID);
+    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.transferSubtype);
     const review = this.reviewQueue.pending().find((item) => item.id === id);
-    if (patch.categoryID != null && txn.reviewStatus === "pendingReview") {
+    if ((patch.categoryID !== undefined || patch.transactionType !== undefined || patch.transferSubtype !== undefined) && txn.reviewStatus === "pendingReview") {
       txn.reviewStatus = "confirmed";
       if (review) this.reviewQueue.remove(id);
     } else if (review) {
       this.reviewQueue.upsert({ ...review, transaction: txn });
     }
     this.repository.upsert(txn);
-    if (txn.reviewStatus === "confirmed" && (txn.transactionType === "Expense" || txn.transactionType === "Investment")) {
+    if (txn.reviewStatus === "confirmed" && txn.transactionType === "Expense" && txn.categoryID) {
       this.learn(txn.merchant, txn.categoryID);
     }
     return txn;
@@ -208,7 +213,7 @@ export class IngestionPipeline {
 
   confirm(
     id: string,
-    options: { type?: TransactionType; categoryID?: string; paymentMethod?: PaymentMethod } = {},
+    options: { type?: TransactionType; categoryID?: string | null; transferSubtype?: TransferSubtype | null; paymentMethod?: PaymentMethod } = {},
   ): Transaction {
     const txn = this.repository.transaction(id);
     if (!txn) throw new StoreError("The transaction was not found.");
@@ -216,15 +221,17 @@ export class IngestionPipeline {
       throw new StoreError("Only a pending transaction can be confirmed.");
     }
     if (options.type) txn.transactionType = options.type;
-    if (options.categoryID) {
-      if (!this.catalog.contains(options.categoryID)) throw new StoreError("Unknown category.");
-      txn.categoryID = options.categoryID;
-    }
+    if (options.categoryID !== undefined) txn.categoryID = options.categoryID;
+    if (options.transferSubtype !== undefined) txn.transferSubtype = options.transferSubtype;
+    if (txn.transactionType === "Expense" && (!txn.categoryID || !this.catalog.contains(txn.categoryID))) throw new StoreError("Choose a valid expense category.");
+    if (txn.transactionType !== "Expense") txn.categoryID = null;
+    if (txn.transactionType === "Transfer" && !txn.transferSubtype) throw new StoreError("Choose a transfer type.");
+    if (txn.transactionType !== "Transfer") txn.transferSubtype = null;
     if (options.paymentMethod) txn.paymentMethod = options.paymentMethod;
-    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.categoryID);
+    txn.flags = accountingFlags(txn.transactionType, txn.paymentMethod, txn.amountPaise, txn.transferSubtype);
     txn.reviewStatus = "confirmed";
     txn.confidenceMilli = Math.max(txn.confidenceMilli, this.autoConfirmThresholdMilli);
-    if (txn.transactionType === "Expense" || txn.transactionType === "Investment") {
+    if (txn.transactionType === "Expense" && txn.categoryID) {
       this.learn(txn.merchant, txn.categoryID);
     }
     if (txn.transactionType === "Reversal" && txn.linkedTransactionID) {
@@ -250,6 +257,7 @@ export class IngestionPipeline {
     noteOverride: string | null;
     forcedCategoryID?: string;
     forcedType?: TransactionType;
+    forcedTransferSubtype?: TransferSubtype;
     cardStatement?: boolean;
   }): Interpretation {
     const fields = input.fields;
@@ -313,9 +321,15 @@ export class IngestionPipeline {
       learnedCategoryID: (key) => learned[key] ?? null,
     });
     if (input.forcedType) assessment.type = input.forcedType;
-    if (input.forcedCategoryID && this.catalog.contains(input.forcedCategoryID)) {
-      assessment.categoryID = input.forcedCategoryID;
-      assessment.flags = accountingFlags(assessment.type, assessment.method, amount, input.forcedCategoryID);
+    if (input.forcedTransferSubtype) assessment.transferSubtype = input.forcedTransferSubtype;
+    if (assessment.type !== "Expense") assessment.categoryID = null;
+    else if (input.forcedCategoryID && this.catalog.contains(input.forcedCategoryID)) assessment.categoryID = input.forcedCategoryID;
+    if (assessment.type !== "Transfer") assessment.transferSubtype = null;
+    assessment.flags = accountingFlags(assessment.type, assessment.method, amount, assessment.transferSubtype);
+    if (input.forcedType === "Reversal") {
+      assessment.requiresReview = true;
+      assessment.requiresOriginalLink = true;
+    } else if (input.forcedType || input.forcedCategoryID || input.forcedTransferSubtype) {
       assessment.requiresReview = false;
     }
 
@@ -381,8 +395,8 @@ export class IngestionPipeline {
       const original = refundOriginal(amount, assessment.merchant, fields.transactionDate ?? this.now(), input.existing);
       if (original && amount <= original.amountPaise) {
         linked = original.id;
-        assessment.categoryID = original.categoryID;
-        assessment.flags = accountingFlags("Refund", assessment.method, amount, original.categoryID);
+        assessment.categoryID = null;
+        assessment.flags = accountingFlags("Refund", assessment.method, amount);
       } else if (refundOriginal(amount, assessment.merchant, fields.transactionDate ?? this.now(), input.existing)) {
         reasons.push("The refund is larger than the matching expense.");
       }
@@ -511,7 +525,8 @@ export class IngestionPipeline {
       amountPaise: input.amount,
       currencyCode: input.fields.currencyCode.toUpperCase(),
       merchant: input.assessment.merchant,
-      categoryID: input.assessment.categoryID,
+      categoryID: input.assessment.type === "Expense" ? input.assessment.categoryID : null,
+      transferSubtype: input.assessment.transferSubtype,
       subcategory: input.subcategory,
       paymentMethod: input.assessment.method,
       transactionType: input.assessment.type,

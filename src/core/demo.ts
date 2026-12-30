@@ -50,7 +50,8 @@ function row(
     amountPaise: paise,
     currencyCode: "INR",
     merchant,
-    categoryID: category,
+    categoryID: type === "Expense" ? category : null,
+    transferSubtype: type === "Transfer" ? (category === CategoryID.creditCardPayment ? "creditCardPayment" : category === CategoryID.cashWithdrawal ? "cashWithdrawal" : "ownAccount") : null,
     subcategory: null,
     paymentMethod: method,
     transactionType: type,
@@ -72,7 +73,7 @@ function row(
     direction: credit ? "credit" : "debit",
     isUPILite: false,
     voidedByTransactionID: null,
-    flags: accountingFlags(type, method, paise, category),
+    flags: accountingFlags(type, method, paise, type === "Transfer" ? (category === CategoryID.creditCardPayment ? "creditCardPayment" : category === CategoryID.cashWithdrawal ? "cashWithdrawal" : "ownAccount") : null),
   };
 }
 
