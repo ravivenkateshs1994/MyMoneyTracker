@@ -2909,6 +2909,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
   const [editDraft, setEditDraft] = useState<CardDraft>(emptyDraft);
   const [editError, setEditError] = useState("");
   const [editTxnId, setEditTxnId] = useState<string | null>(null);
+  const [addingCardPayment, setAddingCardPayment] = useState(false);
   // undefined = closed, null = auto-detect the card, string = that card's id.
   const [importingFor, setImportingFor] = useState<string | null | undefined>(undefined);
   const [confirmState, setConfirmState] = useState<ConfirmConfig | null>(null);
@@ -3039,6 +3040,9 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
       <div className="split page-head">
         <h1>Credit cards</h1>
         <div className="wrap" style={{ gap: 8 }}>
+          <button className="primary small" onClick={() => setAddingCardPayment(true)}>
+            <PlusIcon size={14} /> Add card payment
+          </button>
           <button className="ghost-btn" onClick={() => setImportingFor(importingFor === undefined ? null : undefined)}>
             {importingFor !== undefined ? <><XIcon size={14} /> Close import</> : <><UploadIcon size={14} /> Import statement</>}
           </button>
@@ -3337,6 +3341,15 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
         </div>
       ) : null}
 
+      {addingCardPayment ? (
+        <AddSheet
+          session={session}
+          refresh={refresh}
+          onClose={() => setAddingCardPayment(false)}
+          initialMode="manual"
+          initialMethod="Credit Card"
+        />
+      ) : null}
       {editTxn ? <EditSheet session={session} transaction={editTxn} refresh={refresh} onClose={() => setEditTxnId(null)} /> : null}
       <ConfirmDialog config={confirmState} onClose={() => setConfirmState(null)} />
     </div>
