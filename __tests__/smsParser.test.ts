@@ -283,6 +283,28 @@ Dear Customer, Your ICICI Bank Credit Card XX3002 has been used for a transactio
     }
   });
 
+  test("parses DEZERV successful payment email as a category-free investment", () => {
+    const email = `DEZERV DISTRIBUTION SERVICES PRIVATE LIMITED
+₹ 3,000.00
+Paid Successfully
+Payment Id
+pay_U84McY6ERJdUMW
+Paid On
+05 Dec, 2026 12:01:28 AM IST
+Email: customer@example.com`;
+    const parsed = parseIngestText(email, categories);
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.amountPaise).toBe(300000);
+    expect(parsed?.merchant).toBe("DEZERV DISTRIBUTION SERVICES PRIVATE LIMITED");
+    expect(parsed?.transactionType).toBe("Investment");
+    expect(parsed?.categoryID).toBeNull();
+    expect(parsed?.paymentMethod).toBe("Bank Transfer");
+    expect(parsed?.referenceID).toBe("pay_U84McY6ERJdUMW");
+    expect(parsed?.transactionDate).toBe("2026-12-04T18:31:28.000Z");
+    expect(parsed?.transactionTimeKnown).toBe(true);
+  });
+
   test("ignores OTP emails", () => {
     const otp = "Dear Customer, 482910 is your One Time Password (OTP) for your ICICI Bank login. Do not share it with anyone.";
     expect(parseIngestText(otp, categories)).toBeNull();

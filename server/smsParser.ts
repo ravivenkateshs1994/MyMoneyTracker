@@ -12,7 +12,7 @@ export interface ParsedIngestPayment {
   payee: string | null;
   payeeCategoryID: string | null;
   referenceID: string | null;
-  categoryID: string;
+  categoryID: string | null;
   transactionType: TransactionType;
   paymentMethod: PaymentMethod;
   transactionDate: string;
@@ -58,6 +58,7 @@ function detectMethod(text: string, transactionType: TransactionType): PaymentMe
 }
 
 function detectType(text: string): TransactionType {
+  if (/dezerv\s+distribution\s+services\s+private\s+limited/i.test(text) && /(?:paid\s+successfully|payment\s+successful)/i.test(text)) return "Investment";
   if (/\b(refund|reversed|reversal|cashback)\b/i.test(text)) return "Refund";
   if (/\b(credited|received|deposited|salary)\b/i.test(text) && !/\bdebited\b/i.test(text)) return "Income";
   return "Expense";
@@ -92,6 +93,8 @@ function extractPayee(text: string): string | null {
 }
 
 function extractReferenceID(text: string): string | null {
+  const paymentId = text.match(/\bpayment\s*id\s*[:#-]?\s*(pay_[a-z0-9_]{4,40})\b/i)?.[1];
+  if (paymentId) return paymentId;
   const match =
     text.match(/\bUPI\s*:\s*([a-z0-9]{4,22})\b/i) ??
     text.match(/\bUPI\/(?:P2M|P2A|DR|CR)\/([a-z0-9]{4,22})(?:\/|\b)/i) ??
@@ -187,6 +190,11 @@ function extractDate(text: string, fallbackIso: string): string {
     const parsed = parseBankDate(dmy[1]);
     if (parsed) return withIndiaTime(parsed, time);
   }
+  const dMonthY = text.match(/\b(\d{1,2})\s+((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*),?\s+(\d{4})\b/i);
+  if (dMonthY) {
+    const parsed = parseBankDate(`${dMonthY[1]}-${dMonthY[2]}-${dMonthY[3]}`);
+    if (parsed) return withIndiaTime(parsed, time);
+  }
   const mdy = text.match(/\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*)\s+(\d{1,2}),?\s+(\d{4})\b/i);
   if (mdy) {
     const parsed = parseBankDate(`${mdy[2]}-${mdy[1]}-${mdy[3]}`);
@@ -222,8 +230,11 @@ export function parseIngestText(
   const learnedCategoryID = (key: string) => corrections.find((item) => item.merchantKey === key)?.categoryID ?? null;
 
   const catalog = new CategoryCatalog(categories);
+  const isDezervPaymentEmail =
+    /dezerv\s+distribution\s+services\s+private\s+limited/i.test(text) &&
+    /(?:paid\s+successfully|payment\s+successful)/i.test(text);
   const looksLikeBankSms =
-    /\b(debited|credited|a\/c|acct|upi|vpa|rs\.?|inr|₹|card|spent|avl\s*bal|utr|ref\s*no)\b/i.test(text) &&
+    (isDezervPaymentEmail || /\b(debited|credited|a\/c|acct|upi|vpa|rs\.?|inr|card|spent|avl\s*bal|utr|ref\s*no)\b/i.test(text) || /₹\s*\d/i.test(text)) &&
     text.length > 24;
 
   if (looksLikeBankSms) {
@@ -235,6 +246,8 @@ export function parseIngestText(
       /\bpayment\b[^.;]{0,140}\breceived\b[^.;]{0,140}\bcredit\s*card\b/i.test(text) ||
       /\bcredit\s*card\b[^.;]{0,140}\bpayment\b[^.;]{0,140}\breceived\b/i.test(text);
     const transactionType = isCardPaymentReceived ? "Transfer" : detectType(text);
+    const isDezervInvestment = transactionType === "Investment" &&
+      /\bdezerv\s+distribution\s+services\s+private\s+limited\b/i.test(text);
     const detectedMethod = detectMethod(text, transactionType);
     const mentionedLast4 = extractCardLast4(text);
     // A debit card alert is savings-account activity, never a credit card
@@ -243,7 +256,9 @@ export function parseIngestText(
     const paymentMethod: PaymentMethod = matchedCard ? "Credit Card" : detectedMethod;
     const merchant = isCardPaymentReceived
       ? "Credit card payment"
-      : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment", emailIdentity);
+      : isDezervInvestment
+        ? "DEZERV DISTRIBUTION SERVICES PRIVATE LIMITED"
+        : extractMerchant(text, transactionType === "Income" ? "Bank Credit" : "UPI Payment", emailIdentity);
     const transactionDate = extractDate(text, referenceIso);
     const payee = extractPayee(text);
     const payeeClassification = payee ? classifyMerchant(payee, catalog, learnedCategoryID) : null;
@@ -259,9 +274,11 @@ export function parseIngestText(
         ? CategoryID.creditCardPayment
         : transactionType === "Income"
           ? CategoryID.income
-          : classified.categoryID,
+          : transactionType === "Investment" || transactionType === "Refund"
+            ? null
+            : classified.categoryID,
       transactionType,
-      paymentMethod,
+      paymentMethod: isDezervInvestment ? "Bank Transfer" : paymentMethod,
       transactionDate,
       transactionTimeKnown: extractTime(text) != null,
       notes: text.slice(0, 240),

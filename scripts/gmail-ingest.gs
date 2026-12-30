@@ -22,9 +22,9 @@ const MAX_AMOUNT_RUPEES = null;
 
 // Add more bank alert senders inside from:(...) if needed
 const SEARCH_QUERY =
-  'from:(alert@icici.bank.in OR credit_cards@icici.bank.in OR customernotification@icici.bank.in) {subject:transaction subject:payment subject:NEFT} -label:' +
+  '({from:(alert@icici.bank.in OR credit_cards@icici.bank.in OR customernotification@icici.bank.in) {subject:transaction subject:payment subject:NEFT}} OR "DEZERV DISTRIBUTION SERVICES PRIVATE LIMITED") -label:' +
   SYNCED_LABEL +
-  " newer_than:7d";
+  " newer_than:30d";
 
 const SUBJECT_MATCH_PATTERNS = [
   "Transaction alert for your ICICI Bank Credit Card",
@@ -45,7 +45,11 @@ function subjectWords(subject) {
     .filter(function (word) { return word && !SUBJECT_STOP_WORDS.has(word); });
 }
 
-function isLikelySubjectMatch(subject) {
+function isLikelySubjectMatch(subject, body) {
+  const combined = (subject || "") + "\\n" + (body || "");
+  if (/DEZERV DISTRIBUTION SERVICES PRIVATE LIMITED/i.test(combined) && /payment successful/i.test(combined)) {
+    return true;
+  }
   const words = new Set(subjectWords(subject));
   return SUBJECT_MATCH_PATTERNS.some(function (pattern) {
     const patternWords = subjectWords(pattern);
@@ -75,10 +79,9 @@ function syncBankEmails() {
     for (const msg of thread.getMessages()) {
       const dateStr = Utilities.formatDate(msg.getDate(), "Asia/Kolkata", "dd-MM-yyyy HH:mm");
       const subject = (msg.getSubject() || "").trim();
-      if (!isLikelySubjectMatch(subject)) continue;
-      picked += 1;
-
       const body = (msg.getPlainBody() || "").trim();
+      if (!isLikelySubjectMatch(subject, body)) continue;
+      picked += 1;
       if (!body) {
         ignored += 1;
         Logger.log("[IGNORED] " + dateStr + " | " + subject + " (empty body)");
