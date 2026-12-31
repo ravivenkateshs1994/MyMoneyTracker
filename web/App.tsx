@@ -100,7 +100,6 @@ export default function App() {
 
   useEffect(() => {
     if (!unlocked) return;
-    localStatus().then((status) => setUsername(status.username)).catch(() => undefined);
     LedgerSession.open()
       .then(setSession)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
@@ -124,7 +123,7 @@ export default function App() {
     );
   }
   const reloadLedger = async () => {
-    const fresh = await LedgerSession.open();
+    const fresh = await LedgerSession.open(true);
     setSession(fresh);
     refresh();
   };
