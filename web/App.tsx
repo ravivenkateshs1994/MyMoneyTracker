@@ -1400,7 +1400,7 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   const month = useMemo(() => addMonths(yearMonthContaining(todayIso), offset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), offset]);
   const allCategories = session.state.categories.length > 0 ? session.state.categories : CategoryCatalog.standard().categories;
   const methodChips: string[] = ["All", "UPI", "Debit Card", "Net Banking", "Bank Transfer", "Cash", "Wallet", "Other"];
-  const visibleTransactions = useMemo(() => session.visibleTransactions(), [session, session.state.transactions, session.state.reviewQueue]);
+  const visibleTransactions = useMemo(() => session.visibleTransactions(), [session, session.state.transactions]);
   const rows = useMemo(() => visibleTransactions
     .filter((txn) => txn.paymentMethod !== "Credit Card")
     .filter((txn) => yearMonthContains(month, txn.transactionDate))
@@ -1629,7 +1629,7 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
   // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
   const savingsTransactions = useMemo(
     () => savingsViewTransactions(session.visibleTransactions()),
-    [session, session.state.transactions, session.state.reviewQueue],
+    [session, session.state.transactions],
   );
   const salaryDay = session.state.settings.salaryDay ?? 28;
   const savingsAsOfDate = session.state.savingsStartingBalance?.asOfDate ?? null;
