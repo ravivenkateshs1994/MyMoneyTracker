@@ -1451,7 +1451,7 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
     // accepted, avoiding temporary arrays and two additional ledger scans.
     for (const txn of visibleTransactions) {
       if (txn.paymentMethod === "Credit Card" || !yearMonthContains(month, txn.transactionDate)) continue;
-      const searchable = \`${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}\`.toLowerCase();
+      const searchable = `${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}`.toLowerCase();
       if (normalizedQuery && !searchable.includes(normalizedQuery) && !displayPaise(txn.amountPaise).includes(query)) continue;
       if (chip !== "All" && txn.categoryID !== chip) continue;
       if (method !== "All" && !(method.startsWith("card:") ? txn.cardLast4 === method.slice(5) : txn.paymentMethod === method)) continue;
