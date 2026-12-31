@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { addDays, addMonths, formatIndiaDate, formatYmdLabel, indiaDateString, indiaParts, monthOffsetsFromNow, nowIso, startOfIndiaDay, yearMonthContaining, yearMonthContains, yearMonthLabel } from "../src/core/calendar";
 import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/category";
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
@@ -1397,7 +1397,9 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   }, [searchFocusTick]);
 
   const todayIso = nowIso();
-  const month = useMemo(() => addMonths(yearMonthContaining(todayIso), offset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), offset]);
+  // Keep month controls responsive; expensive transaction filtering follows the latest settled offset.
+  const deferredOffset = useDeferredValue(offset);
+  const month = useMemo(() => addMonths(yearMonthContaining(todayIso), deferredOffset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), deferredOffset]);
   const allCategories = session.state.categories.length > 0 ? session.state.categories : CategoryCatalog.standard().categories;
   const methodChips: string[] = ["All", "UPI", "Debit Card", "Net Banking", "Bank Transfer", "Cash", "Wallet", "Other"];
   const visibleTransactions = useMemo(() => session.visibleTransactions(), [session, session.state.transactions]);
@@ -1625,7 +1627,9 @@ function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddC
   const [offset, setOffset] = useState(0);
   const [expandedSalaryCycle, setExpandedSalaryCycle] = useState<string | null>(null);
   const todayIso = nowIso();
-  const month = useMemo(() => addMonths(yearMonthContaining(todayIso), offset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), offset]);
+  // Keep month controls responsive; expensive transaction filtering follows the latest settled offset.
+  const deferredOffset = useDeferredValue(offset);
+  const month = useMemo(() => addMonths(yearMonthContaining(todayIso), deferredOffset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), deferredOffset]);
   // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
   const savingsTransactions = useMemo(
     () => savingsViewTransactions(session.visibleTransactions()),
