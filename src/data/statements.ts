@@ -15,9 +15,9 @@ function startsWith(bytes: Uint8Array, signature: number[]): boolean {
 export function detectStatementKind(name: string, bytes: Uint8Array): StatementKind | "unknown" {
   const lower = name.toLowerCase();
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) return "pdf";
-  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]) || startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0])) return "xlsx";
+  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]) && lower.endsWith(".xlsx")) return "xlsx";
   if (lower.endsWith(".pdf")) return "pdf";
-  if (/\.(xlsx|xls|ods)$/.test(lower)) return "xlsx";
+  if (lower.endsWith(".xlsx")) return "xlsx";
   if (/\.(csv|txt)$/.test(lower)) return "csv";
   const head = new TextDecoder("utf-8", { fatal: false }).decode(bytes.slice(0, 400)).toLowerCase();
   if (head.includes("<table") || head.includes("<html")) return "xlsx";
@@ -40,7 +40,7 @@ export function statementTableFromFile(name: string, bytes: Uint8Array): { kind:
   if (kind === "csv") {
     return { kind: "csv", table: parseCSV(new TextDecoder("utf-8", { fatal: false }).decode(bytes)) };
   }
-  throw new Error("Choose a CSV, Excel, or PDF statement. The file is read on this computer and is not uploaded.");
+  throw new Error("Choose a CSV, XLSX, or PDF statement. Legacy XLS and ODS files are not supported. The file is read on this computer and is not uploaded.");
 }
 
 export function previewStatementFile(
