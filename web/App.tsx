@@ -184,16 +184,16 @@ function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: {
     finally { setBusy(false); }
   };
   return <main className="pin-lock-screen">
-    <div className="pin-lock-content">
-      <div className="pin-lock-appmark">●</div>
-      <p className="pin-lock-eyebrow">{configured ? "WELCOME BACK" : "SECURE YOUR ACCOUNT"}</p>
-      <h1>{configured ? "Unlock MyMoneyTracker" : confirm ? "Confirm your PIN" : "Create a 6-digit PIN"}</h1>
-      <p className="pin-lock-user">{username ?? "Your private finance space"}</p>
+    <section className="pin-lock-panel" aria-labelledby="pin-lock-title">
+      <div className="pin-lock-brand"><span className="pin-lock-appmark">MM</span><span>MyMoneyTracker</span></div>
+      <p className="pin-lock-eyebrow">{configured ? "PRIVATE FINANCE SPACE" : "SECURE YOUR ACCOUNT"}</p>
+      <h1 id="pin-lock-title">{configured ? "Welcome back" : confirm ? "Confirm your PIN" : "Create your PIN"}</h1>
+      <p className="pin-lock-user">{username ?? "Your money, organised"}</p>
       <div className="pin-dots" aria-label={`${pin.length} of 6 digits entered`}>{Array.from({length:6},(_,i)=><span key={i} className={i<pin.length?"filled":""}/>)}</div>
-      {error ? <p className="pin-lock-error" role="alert">{error}</p> : <p className="pin-lock-hint">{configured ? "Enter your PIN to continue" : "Your PIN is separate from your password"}</p>}
-      <div className="pin-keypad">{["1","2","3","4","5","6","7","8","9","", "0", "⌫"].map((key,i)=><button key={i} type="button" disabled={!key || busy} onClick={()=>key==="⌫"?setPin(v=>v.slice(0,-1)):submit(pin+key)}>{key}</button>)}</div>
+      {error ? <p className="pin-lock-error" role="alert">{error}</p> : <p className="pin-lock-hint">{configured ? "Enter your 6-digit PIN to continue" : "Choose a 6-digit PIN for quick, secure access"}</p>}
+      <div className="pin-keypad" aria-label="PIN keypad">{["1","2","3","4","5","6","7","8","9","", "0", "⌫"].map((key,i)=><button key={i} type="button" aria-label={key==="⌫"?"Delete last digit":key?key:undefined} disabled={!key || busy} onClick={()=>key==="⌫"?setPin(v=>v.slice(0,-1)):submit(pin+key)}>{key==="⌫"?"⌫":key}</button>)}</div>
       <button className="pin-lock-signout" type="button" onClick={onSignOut}>Sign out</button>
-    </div>
+    </section>
   </main>;
 }
 
@@ -923,7 +923,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const liquidGlass = Boolean(session.state.settings.liquidGlassEnabled);
+  const liquidGlass = session.state.settings.liquidGlassEnabled ?? true;
   useEffect(() => {
     if (liquidGlass) document.documentElement.dataset.glass = "true";
     else delete document.documentElement.dataset.glass;
