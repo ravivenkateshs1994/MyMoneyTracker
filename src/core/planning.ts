@@ -140,18 +140,22 @@ export function categoryTotalsInDateRange(
 
 function categoryTotalsFromRows(rows: Transaction[], catalog: CategoryCatalog): CategoryTotal[] {
   const sums = new Map<string, number>();
-  for (const txn of rows.filter((item) => item.flags.countsAsConsumptionExpense && item.categoryID != null)) {
-    const id = txn.categoryID!;
-    sums.set(id, saturatingAdd(sums.get(id) ?? 0, txn.amountPaise));
+  const byId = new Map(rows.map((txn) => [txn.id, txn]));
+
+  // Apply expenses first, then refunds, while resolving linked transactions
+  // through an index rather than repeatedly searching the complete row list.
+  for (const txn of rows) {
+    if (!txn.flags.countsAsConsumptionExpense || txn.categoryID == null) continue;
+    sums.set(txn.categoryID, saturatingAdd(sums.get(txn.categoryID) ?? 0, txn.amountPaise));
   }
-  for (const txn of rows.filter((item) => item.flags.reducesConsumptionExpense)) {
-    const original = txn.linkedTransactionID ? rows.find((item) => item.id === txn.linkedTransactionID) : undefined;
+  for (const txn of rows) {
+    if (!txn.flags.reducesConsumptionExpense) continue;
+    const original = txn.linkedTransactionID ? byId.get(txn.linkedTransactionID) : undefined;
     const id = original?.categoryID ?? txn.categoryID;
-    if (!id) continue;
-    if (original && !original.flags.countsAsConsumptionExpense) continue;
-    const reduced = (sums.get(id) ?? 0) - txn.amountPaise;
-    sums.set(id, Math.max(0, reduced));
+    if (!id || (original && !original.flags.countsAsConsumptionExpense)) continue;
+    sums.set(id, Math.max(0, (sums.get(id) ?? 0) - txn.amountPaise));
   }
+
   return Array.from(sums.keys())
     .sort()
     .flatMap((id) => {
@@ -168,26 +172,7 @@ export function categoryTotals(
   currencyCode = "INR",
 ): CategoryTotal[] {
   const rows = included(transactions, month, currencyCode);
-  const sums = new Map<string, number>();
-  for (const txn of rows.filter((item) => item.flags.countsAsConsumptionExpense && item.categoryID != null)) {
-    const id = txn.categoryID!;
-    sums.set(id, saturatingAdd(sums.get(id) ?? 0, txn.amountPaise));
-  }
-  for (const txn of rows.filter((item) => item.flags.reducesConsumptionExpense)) {
-    const original = txn.linkedTransactionID ? rows.find((item) => item.id === txn.linkedTransactionID) : undefined;
-    const id = original?.categoryID ?? txn.categoryID;
-    if (!id) continue;
-    if (original && !original.flags.countsAsConsumptionExpense) continue;
-    const reduced = (sums.get(id) ?? 0) - txn.amountPaise;
-    sums.set(id, Math.max(0, reduced));
-  }
-  return Array.from(sums.keys())
-    .sort()
-    .flatMap((id) => {
-      const paise = sums.get(id) ?? 0;
-      if (paise <= 0) return [];
-      return [{ categoryID: id, name: catalog.name(id), paise }];
-    });
+  return categoryTotalsFromRows(rows, catalog);
 }
 
 export function cashFlowPoints(
