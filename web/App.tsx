@@ -4270,6 +4270,7 @@ function SettingsForm({
   const [categoryMessage, setCategoryMessage] = useState("");
   const [resetMessage, setResetMessage] = useState("");
   const [localSection, setLocalSection] = useState<SettingsSectionId | null>("general");
+  const [idleLockMs, setIdleLockMs] = useState(() => Number(window.localStorage.getItem("mmt-idle-lock-ms") ?? 30000));
   const activeSection = section !== undefined ? section : localSection;
   const setActiveSection = onSection ?? setLocalSection;
   const month = yearMonthContaining(nowIso());
