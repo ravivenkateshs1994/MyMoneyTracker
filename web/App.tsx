@@ -1165,9 +1165,10 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     [session.state.budgets, month.year, month.month],
   );
   const budgetLimitPaise = budget?.overallLimitPaise ?? null;
+  const todayDay = startOfIndiaDay(today);
   const pace = useMemo(
-    () => monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budgetLimitPaise),
-    [savingsTransactions, month.year, month.month, viewingToday, today, focusIso, budgetLimitPaise],
+    () => monthPace(savingsTransactions, month, viewingToday ? todayDay : focusIso, budgetLimitPaise),
+    [savingsTransactions, month.year, month.month, viewingToday, todayDay, focusIso, budgetLimitPaise],
   );
   const daySpend = useMemo(() => spentOnDay(savingsTransactions, focusIso), [savingsTransactions, focusIso]);
   const sbBalance = useMemo(() => session.savingsBalanceAvailable(), [session, session.state.transactions, session.state.savingsStartingBalance]);
