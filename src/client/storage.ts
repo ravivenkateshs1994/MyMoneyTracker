@@ -3,6 +3,10 @@ import type { PersonalLedgerState } from "../core/types";
 
 const LEGACY_KEY = "mmt.personal.ledger.v1";
 
+// Keep one in-memory ledger snapshot for the lifetime of the app session.
+// Explicit reloads bypass this cache; successful saves refresh it.
+let cachedLedger: PersonalLedgerState | null = null;
+
 /** Local mirror of the liquid-glass preference, so it can apply before the ledger loads. */
 export const LIQUID_GLASS_PREF_KEY = "mmt.liquidGlassEnabled";
 
@@ -10,7 +14,8 @@ async function api(path: string, init?: RequestInit): Promise<Response> {
   return fetch(path, { credentials: "include", ...init });
 }
 
-export async function loadLedger(): Promise<PersonalLedgerState> {
+export async function loadLedger(forceRefresh = false): Promise<PersonalLedgerState> {
+  if (!forceRefresh && cachedLedger) return cachedLedger;
   const response = await api("/api/moneytracker");
   if (response.status === 401) throw new Error("Sign in to MoneyTracker first.");
   if (!response.ok) throw new Error("MoneyTracker could not be opened.");
@@ -28,7 +33,8 @@ export async function loadLedger(): Promise<PersonalLedgerState> {
       }
     }
   }
-  return parsed.categories.length > 0 ? parsed : emptyLedger(new Date().toISOString());
+  cachedLedger = parsed.categories.length > 0 ? parsed : emptyLedger(new Date().toISOString());
+  return cachedLedger;
 }
 
 export async function saveLedger(state: PersonalLedgerState): Promise<void> {
@@ -38,4 +44,5 @@ export async function saveLedger(state: PersonalLedgerState): Promise<void> {
     body: JSON.stringify(normalizeLedger(state)),
   });
   if (!response.ok) throw new Error("MoneyTracker could not be saved.");
+  cachedLedger = normalizeLedger(state);
 }
