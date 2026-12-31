@@ -87,7 +87,7 @@ export default function App() {
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const [idleLockMs, setIdleLockMs] = useState(() => Number(window.localStorage.getItem("mmt-idle-lock-ms") ?? 300000));
+  const [idleLockMs, setIdleLockMs] = useState(() => Number(window.localStorage.getItem("mmt-idle-lock-ms") ?? 30000));
   const refresh = () => setTick((value) => value + 1);
 
   useEffect(() => {
