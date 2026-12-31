@@ -103,11 +103,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!unlocked) return;
+    if (!unlocked || !pinPassed) return;
     LedgerSession.open()
       .then(setSession)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
-  }, [unlocked]);
+  }, [unlocked, pinPassed]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <LedgerSkeleton label="Checking session" />;
