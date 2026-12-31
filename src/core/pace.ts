@@ -89,25 +89,36 @@ export function salaryCyclePace(
   budgetPaise: number | null,
 ): SalaryCyclePace {
   const cumulative = Array.from({ length: cycle.days }, () => 0);
+  const dailySpent = new Array<number>(cycle.days).fill(0);
+  const dailyRefunds = new Array<number>(cycle.days).fill(0);
+  const cycleStartDay = startOfIndiaDay(cycle.startIso);
+  let spentPaise = 0;
+  let refundsPaise = 0;
+
+  // Aggregate the cycle in one pass instead of rescanning every transaction
+  // twice for every day. This keeps the result identical while reducing the
+  // work from O(days × transactions) to O(days + transactions).
+  for (const txn of transactions) {
+    if (!affectsTotals(txn)) continue;
+    const offset = Math.round((startOfIndiaDay(txn.transactionDate) - cycleStartDay) / 86_400_000);
+    if (offset < 0 || offset >= cycle.days) continue;
+
+    if (txn.flags.countsAsConsumptionExpense) {
+      dailySpent[offset] += txn.amountPaise;
+      spentPaise += txn.amountPaise;
+    }
+    if (txn.flags.reducesConsumptionExpense) {
+      dailyRefunds[offset] += txn.amountPaise;
+      refundsPaise += txn.amountPaise;
+    }
+  }
+
   let running = 0;
   for (let offset = 0; offset < cycle.days; offset += 1) {
-    const iso = addDays(cycle.startIso, offset);
-    const dayStart = startOfIndiaDay(iso);
-    const spent = transactions
-      .filter((txn) => affectsTotals(txn) && txn.flags.countsAsConsumptionExpense && startOfIndiaDay(txn.transactionDate) === dayStart)
-      .reduce((sum, txn) => sum + txn.amountPaise, 0);
-    const refunds = transactions
-      .filter((txn) => affectsTotals(txn) && txn.flags.reducesConsumptionExpense && startOfIndiaDay(txn.transactionDate) === dayStart)
-      .reduce((sum, txn) => sum + txn.amountPaise, 0);
-    running += Math.max(0, spent - refunds);
+    running += Math.max(0, dailySpent[offset] - dailyRefunds[offset]);
     cumulative[offset] = running;
   }
-  const netSpent = transactions
-    .filter((txn) => affectsTotals(txn) && salaryCycleContains(cycle, txn.transactionDate) && txn.flags.countsAsConsumptionExpense)
-    .reduce((sum, txn) => sum + txn.amountPaise, 0)
-    - transactions
-      .filter((txn) => affectsTotals(txn) && salaryCycleContains(cycle, txn.transactionDate) && txn.flags.reducesConsumptionExpense)
-      .reduce((sum, txn) => sum + txn.amountPaise, 0);
+  const netSpent = spentPaise - refundsPaise;
   const net = Math.max(0, netSpent);
   const rawOffset = Math.round((startOfIndiaDay(todayIso) - startOfIndiaDay(cycle.startIso)) / 86_400_000) + 1;
   const todayOffset = Math.min(cycle.days, Math.max(1, rawOffset));
