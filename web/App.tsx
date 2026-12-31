@@ -17,7 +17,7 @@ import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { LIQUID_GLASS_PREF_KEY } from "../src/client/storage";
 import { colorForCategory } from "../src/client/theme";
-import { disableMfa, enableMfa, localStatus, lockApp, loginUser, pushStatus, registerUser, resetPasswordWithMfa, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
+import { disableMfa, enableMfa, localStatus, lockApp, loginUser, setupPin, verifyPin, pushStatus, registerUser, resetPasswordWithMfa, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
@@ -81,7 +81,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [userExists, setUserExists] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
-  const [username, setUsername] = useState<string | null>(null);
+  const [username, setUsername] = useState<string | null>(null);\n  const [pinConfigured, setPinConfigured] = useState(false);\n  const [pinPassed, setPinPassed] = useState(false);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -127,10 +127,45 @@ export default function App() {
     setSession(fresh);
     refresh();
   };
-  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setUnlocked(false); setUsername(null); setSession(null); }} />;
+  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setPinPassed(false); }} />;
 }
 
-function BrandMark() {
+
+function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: { configured: boolean; username: string | null; onUnlock: () => void; onSetup: () => void; onSignOut: () => Promise<void> }) {
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const setup = async () => {
+    if (pin.length < 6) { setError("Use a 6-digit PIN."); return; }
+    if (!confirm) { setConfirm(pin); setPin(""); setError("Enter the PIN again to confirm."); return; }
+    if (pin !== confirm) { setConfirm(""); setPin(""); setError("PINs did not match. Start again."); return; }
+    setBusy(true);
+    try { await setupPin(pin); onSetup(); } catch (e) { setError(e instanceof Error ? e.message : "Could not save PIN."); }
+    finally { setBusy(false); }
+  };
+  const submit = async (value: string) => {
+    setPin(value);
+    if (value.length !== 6 || busy) return;
+    setBusy(true); setError("");
+    try { if (configured) { await verifyPin(value); onUnlock(); } else { await setupPin(value); setConfirm(value); setPin(""); setError("Enter the PIN again to confirm."); } }
+    catch (e) { setPin(""); setError(e instanceof Error ? e.message : "PIN verification failed."); }
+    finally { setBusy(false); }
+  };
+  return <main className="pin-lock-screen">
+    <div className="pin-lock-content">
+      <div className="pin-lock-appmark">●</div>
+      <p className="pin-lock-eyebrow">{configured ? "WELCOME BACK" : "SECURE YOUR ACCOUNT"}</p>
+      <h1>{configured ? "Unlock MyMoneyTracker" : confirm ? "Confirm your PIN" : "Create a 6-digit PIN"}</h1>
+      <p className="pin-lock-user">{username ?? "Your private finance space"}</p>
+      <div className="pin-dots" aria-label={`${pin.length} of 6 digits entered`}>{Array.from({length:6},(_,i)=><span key={i} className={i<pin.length?"filled":""}/>)}</div>
+      {error ? <p className="pin-lock-error" role="alert">{error}</p> : <p className="pin-lock-hint">{configured ? "Enter your PIN to continue" : "Your PIN is separate from your password"}</p>}
+      <div className="pin-keypad">{["1","2","3","4","5","6","7","8","9","", "0", "⌫"].map((key,i)=><button key={i} type="button" disabled={!key || busy} onClick={()=>key==="⌫"?setPin(v=>v.slice(0,-1)):submit(pin+key)}>{key}</button>)}</div>
+      <button className="pin-lock-signout" type="button" onClick={onSignOut}>Sign out</button>
+    </div>
+  </main>;
+}
+\nfunction BrandMark() {
   return (
     <div className="brand">
       <span className="mark">MM</span>
