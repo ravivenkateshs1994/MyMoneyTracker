@@ -208,6 +208,23 @@ export function cashFlowPoints(
   });
 }
 
+/** Returns a copy of the latest earlier budget for a month that has no budget yet. */
+export function carriedForwardBudget(budgets: MonthlyBudget[], month: YearMonth): MonthlyBudget | null {
+  const alreadyConfigured = budgets.some((budget) => budget.month.year === month.year && budget.month.month === month.month);
+  if (alreadyConfigured) return null;
+  const targetIndex = month.year * 12 + month.month;
+  const previous = budgets
+    .filter((budget) => budget.month.year * 12 + budget.month.month < targetIndex)
+    .sort((a, b) => (b.month.year * 12 + b.month.month) - (a.month.year * 12 + a.month.month))[0];
+  if (!previous) return null;
+  return {
+    month: { ...month },
+    currencyCode: previous.currencyCode,
+    overallLimitPaise: previous.overallLimitPaise,
+    categories: previous.categories.map((category) => ({ ...category })),
+  };
+}
+
 export function budgetProgress(
   transactions: Transaction[],
   budget: MonthlyBudget,

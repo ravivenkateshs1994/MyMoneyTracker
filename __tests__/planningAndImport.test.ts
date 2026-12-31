@@ -3,6 +3,7 @@ import { CategoryID } from "../src/core/category";
 import { commitCSV, exportTransactionsCSV, previewCSV, readyRowNumbers } from "../src/data/csv";
 import {
   budgetProgress,
+  carriedForwardBudget,
   categoryTotalsInDateRange,
   detectSubscriptions,
   generateInsights,
@@ -25,6 +26,30 @@ describe("Planning and import", () => {
       { categoryID: CategoryID.food, name: "Food", paise: 4_000 },
       { categoryID: CategoryID.shopping, name: "Shopping", paise: 3_000 },
     ]);
+  });
+
+  test("carries the latest budget forward without changing historical months", () => {
+    const january = makeYearMonth(2026, 1)!;
+    const february = makeYearMonth(2026, 2)!;
+    const march = makeYearMonth(2026, 3)!;
+    const original: MonthlyBudget = {
+      month: january,
+      currencyCode: "INR",
+      overallLimitPaise: 6_000_000,
+      categories: [{ categoryID: CategoryID.food, limitPaise: 1_500_000 }],
+    };
+    const carried = carriedForwardBudget([original], february);
+    expect(carried).toEqual({
+      month: february,
+      currencyCode: "INR",
+      overallLimitPaise: 6_000_000,
+      categories: [{ categoryID: CategoryID.food, limitPaise: 1_500_000 }],
+    });
+    expect(carriedForwardBudget([original, carried!], february)).toBeNull();
+    const updated = { ...carried!, overallLimitPaise: 7_000_000 };
+    expect(carriedForwardBudget([original, updated], march)?.overallLimitPaise).toBe(7_000_000);
+    expect(original.overallLimitPaise).toBe(6_000_000);
+    expect(carriedForwardBudget([], february)).toBeNull();
   });
 
   test("monthly figures, savings rate, and budget", () => {
