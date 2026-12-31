@@ -17,7 +17,7 @@ import { utf8Bytes, utf8Text } from "../src/data/bytes";
 import { LedgerSession, newGoalId } from "../src/client/session";
 import { LIQUID_GLASS_PREF_KEY } from "../src/client/storage";
 import { colorForCategory } from "../src/client/theme";
-import { disableMfa, enableMfa, localStatus, lockApp, loginUser, pushStatus, registerUser, resetPasswordWithMfa, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
+import { disableMfa, enableMfa, localStatus, lockApp, loginUser, setupPin, verifyPin, pushStatus, registerUser, resetPasswordWithMfa, startMfaSetup, subscribePush, unsubscribePush, verifyMfaLogin, type MfaSetupResult } from "./api";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
@@ -82,9 +82,12 @@ export default function App() {
   const [userExists, setUserExists] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
+  const [pinConfigured, setPinConfigured] = useState(false);
+  const [pinPassed, setPinPassed] = useState(false);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [idleLockMs, setIdleLockMs] = useState(() => Number(window.localStorage.getItem("mmt-idle-lock-ms") ?? 30000));
   const refresh = () => setTick((value) => value + 1);
 
   useEffect(() => {
@@ -93,22 +96,58 @@ export default function App() {
         setUserExists(status.userExists);
         setUnlocked(status.unlocked);
         setUsername(status.username);
+        setPinConfigured(Boolean(status.pinConfigured));
+        setPinPassed(false);
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
   }, []);
 
   useEffect(() => {
-    if (!unlocked) return;
+    if (!unlocked || !pinPassed) return;
     LedgerSession.open()
       .then(setSession)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
-  }, [unlocked]);
+  }, [unlocked, pinPassed]);
+
+  useEffect(() => {
+    if (!unlocked || !pinPassed) return;
+    let timer = 0;
+    let lastActivity = Date.now();
+    const lock = () => { window.clearTimeout(timer); setPinPassed(false); setSession(null); };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      lastActivity = Date.now();
+      if (idleLockMs === 0) return;
+      timer = window.setTimeout(lock, idleLockMs);
+    };
+    const check = () => {
+      if (idleLockMs === 0 || Date.now() - lastActivity >= idleLockMs) lock();
+    };
+    const onSettingsChange = (event: Event) => {
+      const value = (event as CustomEvent<number>).detail;
+      if (typeof value === "number" && Number.isFinite(value)) { setIdleLockMs(value); lastActivity = Date.now(); }
+    };
+    const activityEvents = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
+    activityEvents.forEach((name) => window.addEventListener(name, schedule, { passive: true }));
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("blur", check);
+    window.addEventListener("mmt-idle-lock-change", onSettingsChange);
+    schedule();
+    return () => {
+      window.clearTimeout(timer);
+      activityEvents.forEach((name) => window.removeEventListener(name, schedule));
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("blur", check);
+      window.removeEventListener("mmt-idle-lock-change", onSettingsChange);
+    };
+  }, [unlocked, pinPassed, idleLockMs]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <LedgerSkeleton label="Checking session" />;
-  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); }} />;
-  if (!unlocked) return <AuthScreen mode="login" onDone={() => setUnlocked(true)} />;
+  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
+  if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
+  if (!pinPassed) return <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => setPinPassed(true)} onSetup={() => { setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
@@ -127,7 +166,35 @@ export default function App() {
     setSession(fresh);
     refresh();
   };
-  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setUnlocked(false); setUsername(null); setSession(null); }} />;
+  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setPinPassed(false); }} />;
+}
+
+
+function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: { configured: boolean; username: string | null; onUnlock: () => void; onSetup: () => void; onSignOut: () => Promise<void> }) {
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (value: string) => {
+    setPin(value);
+    if (value.length !== 6 || busy) return;
+    setBusy(true); setError("");
+    try { if (configured) { await verifyPin(value); onUnlock(); } else if (!confirm) { setConfirm(value); setPin(""); setError("Enter the PIN again to confirm."); } else if (confirm !== value) { setConfirm(""); setPin(""); setError("PINs did not match. Start again."); } else { await setupPin(value); onSetup(); } }
+    catch (e) { setPin(""); setError(e instanceof Error ? e.message : "PIN verification failed."); }
+    finally { setBusy(false); }
+  };
+  return <main className="pin-lock-screen">
+    <div className="pin-lock-content">
+      <div className="pin-lock-appmark">●</div>
+      <p className="pin-lock-eyebrow">{configured ? "WELCOME BACK" : "SECURE YOUR ACCOUNT"}</p>
+      <h1>{configured ? "Unlock MyMoneyTracker" : confirm ? "Confirm your PIN" : "Create a 6-digit PIN"}</h1>
+      <p className="pin-lock-user">{username ?? "Your private finance space"}</p>
+      <div className="pin-dots" aria-label={`${pin.length} of 6 digits entered`}>{Array.from({length:6},(_,i)=><span key={i} className={i<pin.length?"filled":""}/>)}</div>
+      {error ? <p className="pin-lock-error" role="alert">{error}</p> : <p className="pin-lock-hint">{configured ? "Enter your PIN to continue" : "Your PIN is separate from your password"}</p>}
+      <div className="pin-keypad">{["1","2","3","4","5","6","7","8","9","", "0", "⌫"].map((key,i)=><button key={i} type="button" disabled={!key || busy} onClick={()=>key==="⌫"?setPin(v=>v.slice(0,-1)):submit(pin+key)}>{key}</button>)}</div>
+      <button className="pin-lock-signout" type="button" onClick={onSignOut}>Sign out</button>
+    </div>
+  </main>;
 }
 
 function BrandMark() {
@@ -4203,6 +4270,7 @@ function SettingsForm({
   const [categoryMessage, setCategoryMessage] = useState("");
   const [resetMessage, setResetMessage] = useState("");
   const [localSection, setLocalSection] = useState<SettingsSectionId | null>("general");
+  const [idleLockMs, setIdleLockMs] = useState(() => Number(window.localStorage.getItem("mmt-idle-lock-ms") ?? 30000));
   const activeSection = section !== undefined ? section : localSection;
   const setActiveSection = onSection ?? setLocalSection;
   const month = yearMonthContaining(nowIso());
@@ -4604,6 +4672,7 @@ function SettingsForm({
       </SettingsAccordion>
 
       <SettingsAccordion id="security" {...acc}>
+        <IdleLockSettingsCard value={idleLockMs} onChange={(value) => { window.localStorage.setItem("mmt-idle-lock-ms", String(value)); setIdleLockMs(value); window.dispatchEvent(new CustomEvent("mmt-idle-lock-change", { detail: value })); }} />
         <MfaSettingsCard />
       </SettingsAccordion>
 
@@ -4648,6 +4717,20 @@ function SettingsForm({
       <ConfirmDialog config={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
+}
+
+function IdleLockSettingsCard({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const options = [{ label: "5 seconds", value: 5000 }, { label: "10 seconds", value: 10000 }, { label: "30 seconds", value: 30000 }, { label: "1 minute", value: 60000 }, { label: "5 minutes", value: 300000 }, { label: "Immediately", value: 0 }];
+  return <div className="card">
+    <h3 className="settings-section-title">Automatic PIN lock</h3>
+    <p className="settings-hint">Lock the app after this period without activity. “Immediately” locks when the app loses focus or moves to the background.</p>
+    <div className="settings-field">
+      <label htmlFor="idle-lock-timeout">Lock after inactivity</label>
+      <select id="idle-lock-timeout" value={String(value)} onChange={(event) => onChange(Number(event.target.value))}>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </div>
+  </div>;
 }
 
 function MfaSettingsCard() {

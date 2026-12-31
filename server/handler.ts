@@ -33,6 +33,8 @@ import {
   findUserByUsername,
   hasAnyUser,
   readLedger,
+  readPin,
+  writePin,
   updateUserPassword,
   updateUserTotp,
   upsertPushSubscription,
@@ -44,6 +46,7 @@ import { enrichDuplicateTransaction, findIngestDuplicate } from "./ingestMatch";
 import { parseIngestText } from "./smsParser";
 import { AuthThrottle, lockedMessage } from "./throttle";
 import { generateTotpSecret, totpOtpAuthUri, verifyTotpCode } from "./totp";
+import { hashPin, pinMatches, validPin } from "./pin";
 
 loadEnv();
 
@@ -206,9 +209,35 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         unlocked: userExists && user != null,
         username: user?.username ?? null,
         mfaEnabled: Boolean(user?.totp_enabled && user?.totp_secret),
+        pinConfigured: Boolean(await readPin()),
         storage: "supabase",
       });
       return true;
+    }
+
+    if (url.pathname === "/api/pin/setup" && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (!user) { send(res, 401, { error: "Sign in first." }); return true; }
+      const body = (await readJsonBody(req)) as { pin?: string };
+      if (!validPin(body.pin ?? "")) { send(res, 400, { error: "Choose a PIN with 4 to 12 digits." }); return true; }
+      if (await readPin()) { send(res, 409, { error: "A PIN is already configured." }); return true; }
+      await writePin(await hashPin(body.pin!));
+      send(res, 200, { ok: true }); return true;
+    }
+
+    if (url.pathname === "/api/pin/verify" && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (!user) { send(res, 401, { error: "Your session expired. Sign in again." }); return true; }
+      const key = `pin:${user.username}`;
+      if (await rejectIfLocked(res, key)) return true;
+      const body = (await readJsonBody(req)) as { pin?: string };
+      const record = await readPin();
+      if (!record || !validPin(body.pin ?? "") || !(await pinMatches(body.pin ?? "", record))) {
+        await throttle.recordFailure(key);
+        send(res, 401, { error: "Incorrect PIN." }); return true;
+      }
+      await throttle.clear(key);
+      send(res, 200, { ok: true }); return true;
     }
 
     if (url.pathname === "/api/register" && req.method === "POST") {
@@ -386,7 +415,17 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    if ((url.pathname === "/api/logout" || url.pathname === "/api/lock") && req.method === "POST") {
+    if (url.pathname === "/api/lock" && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (!user) {
+        send(res, 401, { error: "Your session expired. Sign in again." });
+        return true;
+      }
+      send(res, 200, { ok: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/logout" && req.method === "POST") {
       const user = await authenticatedUser(req);
       if (user) await bumpSessionVersion(user.username);
       send(res, 200, { ok: true }, { "Set-Cookie": clearSessionCookie(req) });
