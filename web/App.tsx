@@ -107,7 +107,7 @@ export default function App() {
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <LedgerSkeleton label="Checking session" />;
-  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); }} />;
+  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => setUnlocked(true)} />;
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
