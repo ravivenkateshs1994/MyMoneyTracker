@@ -1,4 +1,4 @@
-import { addDays, indiaDate, indiaParts, salaryCycleContains, startOfIndiaDay, yearMonthContains } from "./calendar";
+import { addDays, indiaParts, salaryCycleContains, startOfIndiaDay, yearMonthContains } from "./calendar";
 import type { SalaryCycle } from "./calendar";
 import type { Transaction, YearMonth } from "./types";
 import { affectsTotals } from "./types";
