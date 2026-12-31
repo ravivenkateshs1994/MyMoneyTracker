@@ -25,7 +25,7 @@ import {
   verifySession,
 } from "./auth";
 import QRCode from "qrcode";
-import { DEFAULT_REMINDER_TIME, resetCashReminderToday, runCashReminder, sendPaymentAttentionNotification } from "./cashReminder";
+import { DEFAULT_REMINDER_TIME, resetCashReminderToday, runCashReminder, sendBudgetThresholdNotifications, sendPaymentAttentionNotification } from "./cashReminder";
 import {
   bumpSessionVersion,
   createUser,
@@ -410,6 +410,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const incoming = normalizeLedger((await readJsonBody(req)) as PersonalLedgerState);
       const previous = await readLedger().catch(() => null);
       await writeLedger(incoming);
+      try {
+        await sendBudgetThresholdNotifications();
+      } catch (error) {
+        process.stderr.write(`Could not send budget threshold notification: ${error instanceof Error ? error.message : error}\\n`);
+      }
       const prevTime = previous?.settings.cashReminderTime ?? DEFAULT_REMINDER_TIME;
       const nextTime = incoming.settings.cashReminderTime ?? DEFAULT_REMINDER_TIME;
       if (previous && prevTime !== nextTime) {

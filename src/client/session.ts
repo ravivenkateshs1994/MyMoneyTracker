@@ -1,6 +1,7 @@
 import { CategoryCatalog } from "../core/category";
-import { indiaDateString, indiaParts, nowIso } from "../core/calendar";
+import { indiaDateString, indiaParts, nowIso, yearMonthContaining } from "../core/calendar";
 import { affectsTotals } from "../core/types";
+import { carriedForwardBudget } from "../core/planning";
 import { DEMO_IDS, demoLedger } from "../core/demo";
 import { newId } from "../core/ids";
 import { addingNewRecords, emptyLedger, normalizeLedger, previewRestore, replacingAll } from "../core/ledger";
@@ -48,7 +49,9 @@ export class LedgerSession {
   static async open(forceRefresh = false): Promise<LedgerSession> {
     const state = await loadLedger(forceRefresh);
     const session = new LedgerSession(state);
-    if (session.applyDueRecurring() > 0) await session.persist();
+    const carriedBudget = carriedForwardBudget(session.state.budgets, yearMonthContaining(nowIso()));
+    if (carriedBudget) session.state.budgets.push(carriedBudget);
+    if (session.applyDueRecurring() > 0 || carriedBudget) await session.persist();
     if (state.settings?.demoModeEnabled) session.setDemoMode(true);
     return session;
   }

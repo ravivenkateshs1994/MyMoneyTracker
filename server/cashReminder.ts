@@ -1,5 +1,6 @@
 import webPush from "web-push";
-import { indiaDateString } from "../src/core/calendar";
+import { indiaDateString, yearMonthContaining } from "../src/core/calendar";
+import { budgetProgress } from "../src/core/planning";
 import { CategoryID } from "../src/core/category";
 import { displayPaise } from "../src/core/money";
 import { cashWalletSummary, hasLoggedCashSpendOn } from "../src/core/planning";
@@ -220,6 +221,45 @@ export async function runCashReminder({ force = false, now = new Date() }: { for
     incomePaise: summary.incomePaise,
     unaccountedPaise: summary.unaccountedPaise,
   };
+}
+
+/** Sends each monthly budget threshold alert once, using the existing opt-in push subscriptions. */
+export async function sendBudgetThresholdNotifications(now = new Date()): Promise<void> {
+  if (!configureWebPush()) return;
+  const state = await readLedger();
+  if (state.settings.cashReminderEnabled === false) return;
+  const month = yearMonthContaining(now.toISOString());
+  const budget = state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
+  if (!budget) return;
+  const progress = budgetProgress(state.transactions, budget);
+  const subscriptions = await listPushSubscriptions();
+  if (subscriptions.length === 0) return;
+  const budgetPeriodKey = `${month.year}-${String(month.month).padStart(2, "0")}-01`;
+
+  for (const item of progress) {
+    if (item.limitPaise <= 0 || item.spentPaise < item.limitPaise * 0.8) continue;
+    const exceeded = item.spentPaise > item.limitPaise;
+    const threshold = exceeded ? 100 : 80;
+    const scope = item.categoryID ?? "overall";
+    const kind = `budget-${month.year}-${month.month}-${scope}-${threshold}`;
+    if (!(await claimReminderSend(kind, budgetPeriodKey))) continue;
+    const label = item.categoryID == null ? "Overall monthly budget" : `${item.name} budget`;
+    const payload = JSON.stringify({
+      title: exceeded ? "Budget limit exceeded" : "Budget nearly used",
+      body: exceeded ? `${label} has been exceeded. Review your spending.` : `${label} is 80% used. Keep an eye on the remaining budget.`,
+      url: "/plan/budget",
+      tag: kind,
+    });
+    for (const row of subscriptions) {
+      try {
+        await webPush.sendNotification(row.subscription as webPush.PushSubscription, payload);
+      } catch (error) {
+        const status = (error as { statusCode?: number })?.statusCode;
+        if (status === 404 || status === 410) await deletePushSubscription(row.endpoint).catch(() => undefined);
+        else process.stderr.write(`Budget push failed: ${error instanceof Error ? error.message : error}\\n`);
+      }
+    }
+  }
 }
 
 /** In-process scheduler for the long-running Node server; serverless deployments use an external tick instead. */
