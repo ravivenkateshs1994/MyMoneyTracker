@@ -180,9 +180,31 @@ export function cashFlowPoints(
   months: YearMonth[],
   currencyCode = "INR",
 ): MonthlyCashFlowPoint[] {
+  // Index only the requested months, then aggregate the ledger once rather than
+  // rescanning the full transaction list for each point in the chart.
+  const requested = new Map<string, { month: YearMonth; incomePaise: number; expensePaise: number; refundsPaise: number }>();
+  for (const month of months) {
+    const key = `${month.year}-${month.month}`;
+    if (!requested.has(key)) requested.set(key, { month, incomePaise: 0, expensePaise: 0, refundsPaise: 0 });
+  }
+
+  for (const txn of transactions) {
+    if (!affectsTotals(txn) || txn.currencyCode !== currencyCode) continue;
+    const txnMonth = yearMonthContaining(txn.transactionDate);
+    const bucket = requested.get(`${txnMonth.year}-${txnMonth.month}`);
+    if (!bucket) continue;
+    if (txn.flags.countsAsIncome) bucket.incomePaise = saturatingAdd(bucket.incomePaise, txn.amountPaise);
+    if (txn.flags.countsAsConsumptionExpense) bucket.expensePaise = saturatingAdd(bucket.expensePaise, txn.amountPaise);
+    if (txn.flags.reducesConsumptionExpense) bucket.refundsPaise = saturatingAdd(bucket.refundsPaise, txn.amountPaise);
+  }
+
   return months.map((month) => {
-    const figures = summarizeMonth(transactions, month, currencyCode);
-    return { month, incomePaise: figures.incomePaise, expensePaise: figures.consumptionExpensePaise };
+    const bucket = requested.get(`${month.year}-${month.month}`);
+    return {
+      month,
+      incomePaise: bucket?.incomePaise ?? 0,
+      expensePaise: Math.max(0, (bucket?.expensePaise ?? 0) - (bucket?.refundsPaise ?? 0)),
+    };
   });
 }
 
