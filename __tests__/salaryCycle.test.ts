@@ -79,6 +79,19 @@ describe("salary cycle (starts on the 28th)", () => {
     expect(pace.todayOffset).toBe(13);
     expect(pace.daysInCycle).toBe(30);
     expect(pace.spentPaise).toBe(40_000);
+
+    // Same-day refunds reduce that day's cumulative spend; out-of-cycle rows
+    // must not contribute to either the daily series or total.
+    const refundRows = [
+      makeTransaction({ paise: 12_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 11, 28) }),
+      makeTransaction({ paise: 2_000, type: "Refund", category: CategoryID.food, date: testDate(2026, 11, 28) }),
+      makeTransaction({ paise: 7_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 11, 27) }),
+      makeTransaction({ paise: 3_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 27) }),
+    ];
+    const refundPace = salaryCyclePace(refundRows, cycle, testDate(2026, 12, 10), null);
+    expect(refundPace.spentPaise).toBe(13_000);
+    expect(refundPace.cumulative[0]).toBe(10_000);
+    expect(refundPace.cumulative[refundPace.daysInCycle - 1]).toBe(13_000);
   });
 
   test("current auto-detected cycle label ends on the tentative next salary date", () => {

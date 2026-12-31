@@ -23,6 +23,10 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
+      - name: Report dependency audit
+        run: |
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/npm-audit.json"); const v=a.metadata?.vulnerabilities ?? {}; console.log("Dependency audit:", JSON.stringify(v)); for (const [name,item] of Object.entries(a.vulnerabilities ?? {})) console.log(name+" | "+item.severity+" | direct="+item.isDirect+" | fix="+JSON.stringify(item.fixAvailable));'
       - name: Unit tests
         run: npm test
       - name: TypeScript check
