@@ -1093,7 +1093,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
   );
 }
 
-function MonthNav({ offset, setOffset, back = 180, forward = 0 }: { offset: number; setOffset: (value: number) => void; back?: number; forward?: number }) {
+function MonthNav({ offset, setOffset, back = 180, forward = 0 }: { offset: number; setOffset: React.Dispatch<React.SetStateAction<number>>; back?: number; forward?: number }) {
   const now = yearMonthContaining(nowIso());
   const current = addMonths(now, offset) ?? now;
   const minMonth = addMonths(now, -back) ?? now;
@@ -1101,7 +1101,7 @@ function MonthNav({ offset, setOffset, back = 180, forward = 0 }: { offset: numb
   const fmt = (ym: { year: number; month: number }) => `${ym.year}-${String(ym.month).padStart(2, "0")}`;
   return (
     <div className="monthnav">
-      <button className="iconbtn" type="button" aria-label="Older month" disabled={offset <= -back} onClick={() => setOffset(offset - 1)}><ChevronLeftIcon size={18} /></button>
+      <button className="iconbtn" type="button" aria-label="Older month" disabled={offset <= -back} onClick={() => setOffset((value) => Math.max(-back, value - 1))}><ChevronLeftIcon size={18} /></button>
       <input
         className="monthpick"
         type="month"
@@ -1118,7 +1118,7 @@ function MonthNav({ offset, setOffset, back = 180, forward = 0 }: { offset: numb
           setOffset(Math.max(-back, Math.min(forward, next)));
         }}
       />
-      <button className="iconbtn" type="button" aria-label="Newer month" disabled={offset >= forward} onClick={() => setOffset(offset + 1)}><ChevronRightIcon size={18} /></button>
+      <button className="iconbtn" type="button" aria-label="Newer month" disabled={offset >= forward} onClick={() => setOffset((value) => Math.min(forward, value + 1))}><ChevronRightIcon size={18} /></button>
     </div>
   );
 }
@@ -1149,8 +1149,14 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   const parts = indiaParts(focusIso);
   const month = yearMonthContaining(focusIso);
   const viewingToday = startOfIndiaDay(focusIso) === startOfIndiaDay(today);
-  const savingsTransactions = savingsViewTransactions(session.visibleTransactions());
-  const transactions = savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed");
+  const savingsTransactions = useMemo(
+    () => savingsViewTransactions(session.visibleTransactions()),
+    [session, session.state.transactions, session.state.reviewQueue],
+  );
+  const transactions = useMemo(
+    () => savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed"),
+    [savingsTransactions],
+  );
   const figures = summarizeMonth(savingsTransactions, month);
   const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
   const pace = monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
@@ -1390,10 +1396,12 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
     if (searchFocusTick > 0) searchRef.current?.focus();
   }, [searchFocusTick]);
 
-  const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
+  const todayIso = nowIso();
+  const month = useMemo(() => addMonths(yearMonthContaining(todayIso), offset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), offset]);
   const allCategories = session.state.categories.length > 0 ? session.state.categories : CategoryCatalog.standard().categories;
   const methodChips: string[] = ["All", "UPI", "Debit Card", "Net Banking", "Bank Transfer", "Cash", "Wallet", "Other"];
-  const rows = session.visibleTransactions()
+  const visibleTransactions = useMemo(() => session.visibleTransactions(), [session, session.state.transactions, session.state.reviewQueue]);
+  const rows = useMemo(() => visibleTransactions
     .filter((txn) => txn.paymentMethod !== "Credit Card")
     .filter((txn) => yearMonthContains(month, txn.transactionDate))
     .filter((txn) => `${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}`.toLowerCase().includes(query.toLowerCase()) || displayPaise(txn.amountPaise).includes(query))
@@ -1402,11 +1410,12 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
     .filter((txn) => payFilter === "all" || paymentKind(txn) === payFilter)
     .filter((txn) => !categoryFilter || txn.categoryID === categoryFilter.id)
     .filter((txn) => dayFilter == null || indiaParts(txn.transactionDate).day === dayFilter)
-    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate)),
+  [visibleTransactions, month.year, month.month, query, chip, method, payFilter, categoryFilter, dayFilter]);
   const spentTotal = rows.filter((txn) => paymentKind(txn) === "spent").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
   const receivedTotal = rows.filter((txn) => paymentKind(txn) === "received").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
   const groups = groupByDay(rows);
-  const open = session.visibleTransactions().find((txn) => txn.id === openId) ?? null;
+  const open = visibleTransactions.find((txn) => txn.id === openId) ?? null;
   const activeSheetFilters = (chip !== "All" ? 1 : 0) + (method !== "All" ? 1 : 0);
   const activeCategoryName = chip === "All" ? null : (allCategories.find((item) => item.id === chip)?.name ?? chip);
   const hasFilters = Boolean(query.trim()) || chip !== "All" || payFilter !== "all" || method !== "All" || categoryFilter != null || dayFilter != null;
@@ -1615,45 +1624,63 @@ function CashSplitBar({
 function InsightsScreen({ session, onAddCash }: { session: LedgerSession; onAddCash: () => void }) {
   const [offset, setOffset] = useState(0);
   const [expandedSalaryCycle, setExpandedSalaryCycle] = useState<string | null>(null);
-  const month = addMonths(yearMonthContaining(nowIso()), offset) ?? yearMonthContaining(nowIso());
+  const todayIso = nowIso();
+  const month = useMemo(() => addMonths(yearMonthContaining(todayIso), offset) ?? yearMonthContaining(todayIso), [todayIso.slice(0, 10), offset]);
   // Insights covers the savings account only; credit card spends and bill payments live on the Cards page.
-  const savingsTransactions = savingsViewTransactions(session.visibleTransactions());
-  const figures = summarizeMonth(savingsTransactions, month);
-  const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
-  const pace = monthPace(savingsTransactions, month, nowIso(), budget?.overallLimitPaise ?? null);
-  const totals = categoryTotals(savingsTransactions, month);
-  const wrap = weeklyWrap(savingsTransactions, nowIso());
+  const savingsTransactions = useMemo(
+    () => savingsViewTransactions(session.visibleTransactions()),
+    [session, session.state.transactions, session.state.reviewQueue],
+  );
+  const salaryDay = session.state.settings.salaryDay ?? 28;
+  const savingsAsOfDate = session.state.savingsStartingBalance?.asOfDate ?? null;
+  const cardBills = useMemo(() => session.state.creditCards.reduce((sum, card) => {
+    const st = session.cardStatus(card);
+    return sum + (st.outstandingPaise ?? 0);
+  }, 0), [session, session.state.creditCards, session.state.transactions]);
+
+  const dateIndependent = useMemo(() => ({
+    wrap: weeklyWrap(savingsTransactions, todayIso),
+    salaryCycles: buildSalaryCycleHistory(savingsTransactions, todayIso, salaryDay, 4),
+    cashWallet: cashWalletSummary(savingsTransactions, savingsAsOfDate),
+    savingsBal: session.savingsBalanceAvailable(),
+  }), [savingsTransactions, todayIso.slice(0, 10), salaryDay, savingsAsOfDate, session]);
+
+  const monthData = useMemo(() => {
+    const figures = summarizeMonth(savingsTransactions, month);
+    const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
+    const pace = monthPace(savingsTransactions, month, todayIso, budget?.overallLimitPaise ?? null);
+    const totals = categoryTotals(savingsTransactions, month);
+    const previous = addMonths(month, -1);
+    const previousFigures = previous ? summarizeMonth(savingsTransactions, previous) : null;
+    const trendMonths = [-5, -4, -3, -2, -1, 0].flatMap((step) => {
+      const item = addMonths(month, step);
+      return item ? [item] : [];
+    });
+    const trend = cashFlowPoints(savingsTransactions, trendMonths);
+    const methods = methodSpend(savingsTransactions, (iso) => yearMonthContains(month, iso));
+    const progress = budget ? budgetProgress(savingsTransactions, budget) : [];
+    const daily = pace.cumulative.map((value, index) => value - (index > 0 ? pace.cumulative[index - 1] : 0));
+    return { figures, budget, pace, totals, previousFigures, trend, methods, progress, daily };
+  }, [savingsTransactions, month.year, month.month, todayIso.slice(0, 10), session.state.budgets]);
+
+  const { figures, budget, pace, totals, previousFigures, trend, methods, progress, daily } = monthData;
+  const { wrap, salaryCycles, cashWallet, savingsBal } = dateIndependent;
   const previous = addMonths(month, -1);
-  const previousFigures = previous ? summarizeMonth(savingsTransactions, previous) : null;
   const previousLabel = previous ? MONTHS[previous.month - 1].slice(0, 3) : "Previous";
   const monthShort = MONTHS[month.month - 1].slice(0, 3);
   const inProgress = offset === 0;
-  const trendMonths = [-5, -4, -3, -2, -1, 0].flatMap((step) => {
-    const item = addMonths(month, step);
-    return item ? [item] : [];
-  });
-  const trend = cashFlowPoints(savingsTransactions, trendMonths);
-  const methods = methodSpend(savingsTransactions, (iso) => yearMonthContains(month, iso));
-  const progress = budget ? budgetProgress(savingsTransactions, budget) : [];
   const kept = figures.incomePaise - figures.consumptionExpensePaise;
   const weekChange = wrap.previousSpentPaise > 0 ? Math.round(((wrap.spentPaise - wrap.previousSpentPaise) / wrap.previousSpentPaise) * 100) : null;
-  const daily = pace.cumulative.map((value, index) => value - (index > 0 ? pace.cumulative[index - 1] : 0));
-  const salaryCycles = buildSalaryCycleHistory(savingsTransactions, nowIso(), session.state.settings.salaryDay ?? 28, 4);
   const activeCycle = salaryCycles[0] ?? null;
-  const cashWallet = cashWalletSummary(savingsTransactions, session.state.savingsStartingBalance?.asOfDate ?? null);
-  const savingsBal = session.savingsBalanceAvailable();
-  const upcomingCardBillsPaise = session.state.creditCards.reduce((sum, card) => {
-    const st = session.cardStatus(card);
-    return sum + (st.outstandingPaise ?? 0);
-  }, 0);
+  const upcomingCardBillsPaise = cardBills;
   const runway =
     inProgress && savingsBal != null
       ? computeSalaryRunway({
           availableBalancePaise: savingsBal.availablePaise,
           transactions: savingsTransactions,
-          asOfIso: nowIso(),
+          asOfIso: todayIso,
           upcomingBillsPaise: upcomingCardBillsPaise,
-          fallbackSalaryDay: session.state.settings.salaryDay ?? 28,
+          fallbackSalaryDay: salaryDay,
         })
       : null;
   return (
