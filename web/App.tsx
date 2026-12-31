@@ -3009,7 +3009,13 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
 
   const cards = session.state.creditCards;
   const now = nowIso();
-  const knownLast4 = useMemo(() => new Set(cards.map((card) => card.last4)), [cards]);
+  // Card fields are edited in place, so use a compact value key rather than
+  // the array identity when memoizing card-derived calculations.
+  const cardConfigKey = cards.map((card) => [
+    card.id, card.name, card.last4, card.limitPaise, card.billingDay,
+    card.statementDate, card.statementDuePaise, card.dueDate,
+  ].join(":")).join("|");
+  const knownLast4 = useMemo(() => new Set(cards.map((card) => card.last4)), [cardConfigKey]);
   const visible = useMemo(() => session.visibleTransactions(), [session, session.state.transactions]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -3031,7 +3037,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
       : card.billingDay;
     const cycle = cardCycle(effectiveBillingDay, now);
     return { card, cycle, status: session.cardStatus(card) };
-  }), [cards, now.slice(0, 10), session, session.state.transactions]);
+  }), [cardConfigKey, now.slice(0, 10), session, session.state.transactions]);
   const totalLimit = cards.reduce((sum, card) => sum + card.limitPaise, 0);
   const totalBalance = cycles.reduce((sum, item) => sum + item.status.currentBalancePaise, 0);
   const totalOutstanding = cycles.reduce((sum, item) => sum + (item.status.outstandingPaise ?? 0), 0);
