@@ -26,25 +26,28 @@ export function monthPace(
   const inMonth = today.year === month.year && today.month === month.month;
   const todayDay = inMonth ? today.day : daysInMonth;
   const cumulative = Array.from({ length: daysInMonth }, () => 0);
-  let running = 0;
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const iso = indiaDate(month.year, month.month, day);
-    if (!iso) continue;
-    const spent = transactions
-      .filter((txn) => affectsTotals(txn) && txn.flags.countsAsConsumptionExpense && startOfIndiaDay(txn.transactionDate) === startOfIndiaDay(iso))
-      .reduce((sum, txn) => sum + txn.amountPaise, 0);
-    const refunds = transactions
-      .filter((txn) => affectsTotals(txn) && txn.flags.reducesConsumptionExpense && startOfIndiaDay(txn.transactionDate) === startOfIndiaDay(iso))
-      .reduce((sum, txn) => sum + txn.amountPaise, 0);
-    running += Math.max(0, spent - refunds);
-    cumulative[day - 1] = running;
+  const dailySpent = new Array<number>(daysInMonth).fill(0);
+  const dailyRefunds = new Array<number>(daysInMonth).fill(0);
+  let spentPaise = 0;
+  let refunds = 0;
+  for (const txn of transactions) {
+    if (!affectsTotals(txn) || !yearMonthContains(month, txn.transactionDate)) continue;
+    const txnDay = indiaParts(txn.transactionDate).day - 1;
+    if (txnDay < 0 || txnDay >= daysInMonth) continue;
+    if (txn.flags.countsAsConsumptionExpense) {
+      dailySpent[txnDay] += txn.amountPaise;
+      spentPaise += txn.amountPaise;
+    }
+    if (txn.flags.reducesConsumptionExpense) {
+      dailyRefunds[txnDay] += txn.amountPaise;
+      refunds += txn.amountPaise;
+    }
   }
-  const spentPaise = transactions
-    .filter((txn) => affectsTotals(txn) && yearMonthContains(month, txn.transactionDate) && txn.flags.countsAsConsumptionExpense)
-    .reduce((sum, txn) => sum + txn.amountPaise, 0);
-  const refunds = transactions
-    .filter((txn) => affectsTotals(txn) && yearMonthContains(month, txn.transactionDate) && txn.flags.reducesConsumptionExpense)
-    .reduce((sum, txn) => sum + txn.amountPaise, 0);
+  let running = 0;
+  for (let day = 0; day < daysInMonth; day += 1) {
+    running += Math.max(0, dailySpent[day] - dailyRefunds[day]);
+    cumulative[day] = running;
+  }
   const netSpent = Math.max(0, spentPaise - refunds);
   const elapsed = Math.max(1, todayDay);
   const projectedPaise = Math.trunc((netSpent * daysInMonth) / elapsed);
