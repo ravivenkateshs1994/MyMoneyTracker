@@ -111,8 +111,35 @@ export async function disableMfa(code: string): Promise<void> {
   );
 }
 
-export async function lockApp(): Promise<void> {
-  await parse(await fetch("/api/logout", { method: "POST", credentials: "include" }));
+export async function setupPin(pin: string): Promise<void> {
+  await parse(
+    await fetch("/api/pin/setup", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    }),
+  );
+}
+
+export async function verifyPin(pin: string): Promise<void> {
+  await parse(
+    await fetch("/api/pin/verify", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    }),
+  );
+}
+
+export async function lockApp(signOut = false): Promise<void> {
+  await parse(
+    await fetch(signOut ? "/api/logout" : "/api/lock", {
+      method: "POST",
+      credentials: "include",
+    }),
+  );
 }
 
 export interface PushStatusResult {
