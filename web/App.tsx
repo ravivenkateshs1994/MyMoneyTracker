@@ -87,6 +87,7 @@ export default function App() {
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [idleLockMs, setIdleLockMs] = useState(() => Number(window.localStorage.getItem("mmt-idle-lock-ms") ?? 300000));
   const refresh = () => setTick((value) => value + 1);
 
   useEffect(() => {
@@ -108,6 +109,39 @@ export default function App() {
       .then(setSession)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
   }, [unlocked, pinPassed]);
+
+  useEffect(() => {
+    if (!unlocked || !pinPassed) return;
+    let timer = 0;
+    let lastActivity = Date.now();
+    const lock = () => { window.clearTimeout(timer); setPinPassed(false); setSession(null); };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      lastActivity = Date.now();
+      if (idleLockMs === 0) return;
+      timer = window.setTimeout(lock, idleLockMs);
+    };
+    const check = () => {
+      if (idleLockMs === 0 || Date.now() - lastActivity >= idleLockMs) lock();
+    };
+    const onSettingsChange = (event: Event) => {
+      const value = (event as CustomEvent<number>).detail;
+      if (typeof value === "number" && Number.isFinite(value)) { setIdleLockMs(value); lastActivity = Date.now(); }
+    };
+    const activityEvents = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
+    activityEvents.forEach((name) => window.addEventListener(name, schedule, { passive: true }));
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("blur", check);
+    window.addEventListener("mmt-idle-lock-change", onSettingsChange);
+    schedule();
+    return () => {
+      window.clearTimeout(timer);
+      activityEvents.forEach((name) => window.removeEventListener(name, schedule));
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("blur", check);
+      window.removeEventListener("mmt-idle-lock-change", onSettingsChange);
+    };
+  }, [unlocked, pinPassed, idleLockMs]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <LedgerSkeleton label="Checking session" />;
@@ -4637,6 +4671,7 @@ function SettingsForm({
       </SettingsAccordion>
 
       <SettingsAccordion id="security" {...acc}>
+        <IdleLockSettingsCard value={idleLockMs} onChange={(value) => { window.localStorage.setItem("mmt-idle-lock-ms", String(value)); setIdleLockMs(value); window.dispatchEvent(new CustomEvent("mmt-idle-lock-change", { detail: value })); }} />
         <MfaSettingsCard />
       </SettingsAccordion>
 
@@ -4681,6 +4716,20 @@ function SettingsForm({
       <ConfirmDialog config={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
+}
+
+function IdleLockSettingsCard({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const options = [{ label: "5 seconds", value: 5000 }, { label: "10 seconds", value: 10000 }, { label: "30 seconds", value: 30000 }, { label: "1 minute", value: 60000 }, { label: "5 minutes", value: 300000 }, { label: "Immediately", value: 0 }];
+  return <div className="card">
+    <h3 className="settings-section-title">Automatic PIN lock</h3>
+    <p className="settings-hint">Lock the app after this period without activity. “Immediately” locks when the app loses focus or moves to the background.</p>
+    <div className="settings-field">
+      <label htmlFor="idle-lock-timeout">Lock after inactivity</label>
+      <select id="idle-lock-timeout" value={String(value)} onChange={(event) => onChange(Number(event.target.value))}>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </div>
+  </div>;
 }
 
 function MfaSettingsCard() {
