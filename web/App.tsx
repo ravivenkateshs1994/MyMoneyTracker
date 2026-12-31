@@ -114,7 +114,7 @@ export default function App() {
     if (!unlocked || !pinPassed) return;
     let timer = 0;
     let lastActivity = Date.now();
-    const lock = () => { window.clearTimeout(timer); setPinPassed(false); setSession(null); };
+    const lock = () => { window.clearTimeout(timer); setPinPassed(false); };
     const schedule = () => {
       window.clearTimeout(timer);
       lastActivity = Date.now();
@@ -147,7 +147,21 @@ export default function App() {
   if (!ready) return <LedgerSkeleton label="Checking session" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
-  if (!pinPassed) return <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => setPinPassed(true)} onSetup={() => { setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
+  const reloadLedger = async () => {
+    const fresh = await LedgerSession.open(true);
+    setSession(fresh);
+    refresh();
+  };
+  if (!pinPassed) return (
+    <div className="pin-lock-backdrop">
+      <div className="pin-lock-backdrop-background" aria-hidden="true" inert>
+        {session?.state.settings.onboardingComplete
+          ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { setPinPassed(false); }} />
+          : <LedgerSkeleton label="MoneyTracker locked" />}
+      </div>
+      <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => setPinPassed(true)} onSetup={() => { setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
+    </div>
+  );
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
@@ -161,11 +175,6 @@ export default function App() {
       />
     );
   }
-  const reloadLedger = async () => {
-    const fresh = await LedgerSession.open(true);
-    setSession(fresh);
-    refresh();
-  };
   return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setPinPassed(false); }} />;
 }
 
