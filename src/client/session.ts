@@ -1,5 +1,5 @@
 import { CategoryCatalog } from "../core/category";
-import { indiaDateString, indiaParts, nowIso } from "../core/calendar";
+import { indiaDateString, indiaParts, nowIso, yearMonthContaining } from "../core/calendar";
 import { affectsTotals } from "../core/types";
 import { carriedForwardBudget } from "../core/planning";
 import { DEMO_IDS, demoLedger } from "../core/demo";
