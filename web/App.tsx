@@ -156,7 +156,7 @@ export default function App() {
     <div className="pin-lock-backdrop">
       <div className="pin-lock-backdrop-background" aria-hidden="true" inert>
         {session?.state.settings.onboardingComplete
-          ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={() => setPinPassed(false)} />
+          ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { setPinPassed(false); }} />
           : <LedgerSkeleton label="MoneyTracker locked" />}
       </div>
       <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => setPinPassed(true)} onSetup={() => { setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
