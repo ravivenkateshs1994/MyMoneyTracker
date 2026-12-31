@@ -3,7 +3,8 @@ export interface LocalStatus {
   unlocked: boolean;
   username: string | null;
   mfaEnabled: boolean;
-  storage: "supabase";\n  pinConfigured?: boolean;
+  storage: "supabase";
+  pinConfigured?: boolean;
 }
 
 export interface LoginResult {
