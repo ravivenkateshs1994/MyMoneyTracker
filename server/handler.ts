@@ -415,7 +415,17 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    if (url.pathname === "/api/lock" && req.method === "POST") {\n      const user = await authenticatedUser(req);\n      if (!user) { send(res, 401, { error: "Your session expired. Sign in again." }); return true; }\n      send(res, 200, { ok: true });\n      return true;\n    }\n\n    if (url.pathname === "/api/logout" && req.method === "POST") {
+    if (url.pathname === "/api/lock" && req.method === "POST") {
+      const user = await authenticatedUser(req);
+      if (!user) {
+        send(res, 401, { error: "Your session expired. Sign in again." });
+        return true;
+      }
+      send(res, 200, { ok: true });
+      return true;
+    }
+
+    if (url.pathname === "/api/logout" && req.method === "POST") {
       const user = await authenticatedUser(req);
       if (user) await bumpSessionVersion(user.username);
       send(res, 200, { ok: true }, { "Set-Cookie": clearSessionCookie(req) });
