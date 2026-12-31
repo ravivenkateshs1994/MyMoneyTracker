@@ -148,7 +148,7 @@ function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: {
     setPin(value);
     if (value.length !== 6 || busy) return;
     setBusy(true); setError("");
-    try { if (configured) { await verifyPin(value); onUnlock(); } else { await setupPin(value); setConfirm(value); setPin(""); setError("Enter the PIN again to confirm."); } }
+    try { if (configured) { await verifyPin(value); onUnlock(); } else if (!confirm) { setConfirm(value); setPin(""); setError("Enter the PIN again to confirm."); } else if (confirm !== value) { setConfirm(""); setPin(""); setError("PINs did not match. Start again."); } else { await setupPin(value); onSetup(); } }
     catch (e) { setPin(""); setError(e instanceof Error ? e.message : "PIN verification failed."); }
     finally { setBusy(false); }
   };
