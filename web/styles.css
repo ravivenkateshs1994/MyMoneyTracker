@@ -3703,7 +3703,10 @@ html[data-glass="true"] .toast {
 
 
 /* Theme-native PIN gate with optional Liquid Glass material. */
-.pin-lock-screen{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;overflow-y:auto;padding:max(24px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--brand) 12%,var(--canvas)) 0%,var(--canvas) 62%);color:var(--ink)}
+.pin-lock-backdrop{position:relative;min-height:100dvh;isolation:isolate}
+.pin-lock-backdrop-background{position:fixed;inset:0;z-index:0;overflow:hidden;filter:blur(7px);opacity:.58;transform:scale(1.025);transform-origin:center;pointer-events:none;user-select:none}
+.pin-lock-backdrop-background>*{min-height:100dvh}
+.pin-lock-screen{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;overflow-y:auto;padding:max(24px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--brand) 15%,transparent) 0%,color-mix(in srgb,var(--canvas) 78%,transparent) 62%);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);color:var(--ink)}
 .pin-lock-panel{width:min(100%,420px);display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(24px,5vw,36px) 24px 26px;border:1px solid var(--border);border-radius:30px;background:var(--surface);box-shadow:var(--shadow-strong)}
 .pin-lock-brand{display:flex;align-items:center;gap:10px;margin-bottom:28px;color:var(--ink-2);font-size:13px;font-weight:750}
 .pin-lock-appmark{display:grid;place-items:center;width:46px;height:46px;border:1px solid var(--border);border-radius:16px;background:var(--surface-muted);color:var(--brand-strong);font-size:14px;font-weight:850;letter-spacing:-.06em}
