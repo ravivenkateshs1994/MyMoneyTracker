@@ -1151,7 +1151,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   const viewingToday = startOfIndiaDay(focusIso) === startOfIndiaDay(today);
   const savingsTransactions = useMemo(
     () => savingsViewTransactions(session.visibleTransactions()),
-    [session, session.state.transactions, session.state.reviewQueue],
+    [session, session.state.transactions],
   );
   const transactions = useMemo(
     () => savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed"),
@@ -1377,7 +1377,7 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   const [filtersOpen, setFiltersOpen] = useState(false);
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const setOffset = (value: number) => {
+  const setOffset: React.Dispatch<React.SetStateAction<number>> = (value) => {
     setOffsetState(value);
     setDayFilter(null);
   };
