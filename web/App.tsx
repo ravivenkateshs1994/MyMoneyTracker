@@ -81,7 +81,11 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [userExists, setUserExists] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
-  const [username, setUsername] = useState<string | null>(null);\n  const [pinConfigured, setPinConfigured] = useState(false);\n  const [pinPassed, setPinPassed] = useState(false);
+  const [username, setUsername] = useState<string | null>(null);
+  const [pinConfigured, setPinConfigured] = useState(false);
+  const [pinPassed, setPinPassed] = useState(false);
+  const [pinConfigured, setPinConfigured] = useState(false);
+  const [pinPassed, setPinPassed] = useState(false);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -93,6 +97,8 @@ export default function App() {
         setUserExists(status.userExists);
         setUnlocked(status.unlocked);
         setUsername(status.username);
+        setPinConfigured(Boolean(status.pinConfigured));
+        setPinPassed(false);
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
@@ -108,7 +114,8 @@ export default function App() {
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <LedgerSkeleton label="Checking session" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
-  if (!unlocked) return <AuthScreen mode="login" onDone={() => setUnlocked(true)} />;
+  if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
+  if (!pinPassed) return <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => setPinPassed(true)} onSetup={() => { setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
@@ -165,7 +172,8 @@ function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: {
     </div>
   </main>;
 }
-\nfunction BrandMark() {
+
+function BrandMark() {
   return (
     <div className="brand">
       <span className="mark">MM</span>
