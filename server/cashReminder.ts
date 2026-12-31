@@ -234,7 +234,7 @@ export async function sendBudgetThresholdNotifications(now = new Date()): Promis
   const progress = budgetProgress(state.transactions, budget);
   const subscriptions = await listPushSubscriptions();
   if (subscriptions.length === 0) return;
-  const today = indiaDateString(now.toISOString());
+  const budgetPeriodKey = `${month.year}-${String(month.month).padStart(2, "0")}-01`;
 
   for (const item of progress) {
     if (item.limitPaise <= 0 || item.spentPaise < item.limitPaise * 0.8) continue;
@@ -242,7 +242,7 @@ export async function sendBudgetThresholdNotifications(now = new Date()): Promis
     const threshold = exceeded ? 100 : 80;
     const scope = item.categoryID ?? "overall";
     const kind = `budget-${month.year}-${month.month}-${scope}-${threshold}`;
-    if (!(await claimReminderSend(kind, today))) continue;
+    if (!(await claimReminderSend(kind, budgetPeriodKey))) continue;
     const label = item.categoryID == null ? "Overall monthly budget" : `${item.name} budget`;
     const payload = JSON.stringify({
       title: exceeded ? "Budget limit exceeded" : "Budget nearly used",
