@@ -32,7 +32,7 @@ Home, Payments, and Insights can move back through older weeks and months (about
 
 ## Statement import format
 
-Plan → **Import statement**, or **Add** → choose a file. CSV, Excel (`.xlsx` / `.xls`), and text PDFs are parsed on this computer, then saved to Supabase. Scanned image PDFs have no text to extract.
+Plan → **Import statement**, or **Add** → choose a file. CSV, Excel (`.xlsx` only), and text PDFs are parsed on this computer, then saved to Supabase. Legacy `.xls` and `.ods` files are not supported. Scanned image PDFs have no text to extract.
 
 Use a header row. The importer maps these column names (any mix of the aliases is fine):
 
