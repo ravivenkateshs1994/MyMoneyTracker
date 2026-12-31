@@ -3701,3 +3701,22 @@ html[data-glass="true"] .toast {
   }
 }
 
+
+/* iPhone-inspired PIN lock screen: no clock, date, or wallpaper. */
+.pin-lock-screen{position:fixed;inset:0;z-index:3000;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 50% 0%,#28516a 0%,#102d40 48%,#081b2a 100%);color:#f7fbff}
+.pin-lock-content{width:min(100%,360px);display:flex;flex-direction:column;align-items:center;text-align:center}
+.pin-lock-appmark{display:grid;place-items:center;width:58px;height:58px;border:1px solid #ffffff40;border-radius:19px;background:#ffffff14;color:#ff9a7e;font-size:25px;margin-bottom:28px}
+.pin-lock-eyebrow{font-size:10px;letter-spacing:.2em;font-weight:800;color:#b9d1df;margin:0 0 9px}
+.pin-lock-content h1{font-size:24px;line-height:1.2;letter-spacing:-.04em;margin:0;font-weight:750}
+.pin-lock-user{font-size:13px;color:#b9cbd7;margin:9px 0 26px}
+.pin-dots{display:flex;gap:15px;margin:0 0 16px}
+.pin-dots span{width:11px;height:11px;border:1.5px solid #d6e5ed;border-radius:50%;background:transparent}
+.pin-dots span.filled{background:#fff;border-color:#fff;box-shadow:0 0 12px #ffffff55}
+.pin-lock-hint,.pin-lock-error{font-size:12px;min-height:18px;margin:0 0 18px;color:#b9cbd7}
+.pin-lock-error{color:#ffb5a5}
+.pin-keypad{width:264px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.pin-keypad button{height:68px;border:1px solid #ffffff20;border-radius:50%;background:#ffffff12;color:#fff;font-size:24px;font-weight:600;backdrop-filter:blur(12px);transition:background .15s,transform .15s}
+.pin-keypad button:active{background:#ffffff30;transform:scale(.96)}
+.pin-keypad button:disabled{opacity:.12;cursor:default}
+.pin-lock-signout{margin-top:25px;padding:10px 18px;border:0;background:transparent;color:#c4d6e0;font-size:13px;font-weight:650}
+@media(max-height:700px){.pin-lock-content{transform:scale(.88)}}
