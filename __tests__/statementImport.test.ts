@@ -42,7 +42,7 @@ function makeExcel(rows: string[][]): Uint8Array {
   return new Uint8Array(XLSX.write(workbook, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
 }
 
-describe("PDF and Excel statement reading", () => {
+describe("PDF and XLSX statement reading", () => {
   test("typed statement lines become debit and credit rows", () => {
     const table = parseStatementLines(`
 Account statement for XX1234
@@ -91,15 +91,15 @@ Ignored header
     expect(figures.consumptionExpensePaise).toBe(25_000);
   });
 
-  test("HTML Excel export is read as a table", () => {
+  test("legacy XLS and ODS files are not accepted", () => {\n    expect(detectStatementKind("legacy.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]))).toBe("unknown");\n    expect(detectStatementKind("legacy.ods", new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toBe("unknown");\n  });\n\n  test("HTML table export is read as a table", () => {
     const world = new TestWorld();
     const html = `<html><body><table>
 <tr><td>Date</td><td>Narration</td><td>Debit</td><td>Credit</td></tr>
 <tr><td>21-12-2026</td><td>ZOMATO</td><td>499.00</td><td></td></tr>
 </table></body></html>`;
     const bytes = new TextEncoder().encode(html);
-    expect(detectStatementKind("statement.xls", bytes)).toBe("xlsx");
-    const preview = previewStatementFile("statement.xls", bytes, world.pipeline);
+    expect(detectStatementKind("statement.html", bytes)).toBe("xlsx");
+    const preview = previewStatementFile("statement.html", bytes, world.pipeline);
     expect(preview.rows[0].suggestedCategoryID).toBe(CategoryID.food);
     expect(preview.rows[0].amountPaise).toBe(49_900);
   });
@@ -216,7 +216,7 @@ Ignored header
 
   test("an unknown file is refused without writing", () => {
     const world = new TestWorld();
-    expect(() => previewStatementFile("notes.bin", new Uint8Array([1, 2, 3, 4]), world.pipeline)).toThrow(/CSV, Excel, or PDF/);
+    expect(() => previewStatementFile("notes.bin", new Uint8Array([1, 2, 3, 4]), world.pipeline)).toThrow(/CSV, XLSX, or PDF/);
     expect(world.repository.all()).toEqual([]);
   });
 });
