@@ -4,7 +4,7 @@ import { CategoryCatalog, CategoryID, classifyMerchant } from "../src/core/categ
 import { compareTaxRegimes, estimateFixedDeposit, estimateRecurringDeposit } from "../src/core/calculators";
 import { parseBankDate } from "../src/core/dateParser";
 import { displayPaise, parsePaise } from "../src/core/money";
-import { monthPace, spentOnDay, weekDays } from "../src/core/pace";
+import { monthPace, weekDays } from "../src/core/pace";
 import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, categoryTotalsInDateRange, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
@@ -1155,6 +1155,20 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     () => savingsViewTransactions(session.visibleTransactions()),
     [session, session.state.transactions],
   );
+  // Reuse one daily aggregation for the selected day, week total, and calendar
+  // markers instead of scanning the complete ledger separately for each day.
+  const dailyNetSpend = useMemo(() => {
+    const totals = new Map<number, number>();
+    for (const txn of savingsTransactions) {
+      if (!affectsTotals(txn)) continue;
+      const day = startOfIndiaDay(txn.transactionDate);
+      let net = totals.get(day) ?? 0;
+      if (txn.flags.countsAsConsumptionExpense) net += txn.amountPaise;
+      if (txn.flags.reducesConsumptionExpense) net -= txn.amountPaise;
+      totals.set(day, net);
+    }
+    return totals;
+  }, [savingsTransactions]);
   const transactions = useMemo(
     () => savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed"),
     [savingsTransactions],
@@ -1170,7 +1184,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     () => monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budgetLimitPaise),
     [savingsTransactions, month.year, month.month, viewingToday, todayDay, focusIso, budgetLimitPaise],
   );
-  const daySpend = useMemo(() => spentOnDay(savingsTransactions, focusIso), [savingsTransactions, focusIso]);
+  const daySpend = Math.max(0, dailyNetSpend.get(startOfIndiaDay(focusIso)) ?? 0);
   const sbBalance = useMemo(() => session.savingsBalanceAvailable(), [session, session.state.transactions, session.state.savingsStartingBalance]);
   const incomeLeftPaise = figures.incomePaise - figures.consumptionExpensePaise;
   const incomeDailyAllowancePaise = figures.incomePaise > 0
@@ -1201,19 +1215,10 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     return { focusRows: selected, earlier: previous };
   }, [visible, focusDay, weekDayKeys]);
   const weekSpentPaise = useMemo(() => {
-    const dailyNet = new Map<number, number>();
-    for (const txn of savingsTransactions) {
-      if (!affectsTotals(txn)) continue;
-      const day = startOfIndiaDay(txn.transactionDate);
-      if (!weekDayKeys.has(day)) continue;
-      const current = dailyNet.get(day) ?? 0;
-      if (txn.flags.countsAsConsumptionExpense) dailyNet.set(day, current + txn.amountPaise);
-      if (txn.flags.reducesConsumptionExpense) dailyNet.set(day, (dailyNet.get(day) ?? current) - txn.amountPaise);
-    }
     let total = 0;
-    for (const day of weekDayKeys) total += Math.max(0, dailyNet.get(day) ?? 0);
+    for (const day of weekDayKeys) total += Math.max(0, dailyNetSpend.get(day) ?? 0);
     return total;
-  }, [savingsTransactions, weekDayKeys]);
+  }, [dailyNetSpend, weekDayKeys]);
   const istHour = new Date(Date.now() + 5.5 * 60 * 60 * 1000).getUTCHours();
   const greeting = istHour < 5 ? "Good night" : istHour < 12 ? "Good morning" : istHour < 17 ? "Good afternoon" : "Good evening";
   const rawName = session.state.settings.displayName?.trim() || username?.trim() || "";
@@ -1304,7 +1309,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
             const dayStart = startOfIndiaDay(iso);
             const todayStart = startOfIndiaDay(today);
             const isFuture = dayStart > todayStart;
-            const spent = !isFuture && spentOnDay(savingsTransactions, iso) > 0;
+            const spent = !isFuture && (dailyNetSpend.get(dayStart) ?? 0) > 0;
             const isToday = dayStart === todayStart;
             const isFocus = dayStart === startOfIndiaDay(focusIso);
             return (
