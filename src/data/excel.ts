@@ -53,7 +53,7 @@ function looksUseful(table: string[][]): boolean {
   return sample.some((row) => row.some((cell) => parseBankDate(cell) != null)) && sample.some((row) => row.some((cell) => parsePaise(cell) != null));
 }
 
-/** Reads .xlsx, .xls, and HTML-as-Excel bank exports locally. The file is not uploaded. */
+/** Reads .xlsx and HTML-table bank exports locally. The file is not uploaded. */
 export function excelToTable(bytes: Uint8Array): string[][] {
   if (looksLikeHtmlSpreadsheet(bytes)) {
     const htmlTable = parseHtmlTables(decodeText(bytes));
