@@ -45,8 +45,8 @@ export class LedgerSession {
     this.hydrate(state);
   }
 
-  static async open(): Promise<LedgerSession> {
-    const state = await loadLedger();
+  static async open(forceRefresh = false): Promise<LedgerSession> {
+    const state = await loadLedger(forceRefresh);
     const session = new LedgerSession(state);
     if (session.applyDueRecurring() > 0) await session.persist();
     if (state.settings?.demoModeEnabled) session.setDemoMode(true);
