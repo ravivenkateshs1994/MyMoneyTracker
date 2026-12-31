@@ -16,7 +16,7 @@ async function api(path: string, init?: RequestInit): Promise<Response> {
 
 export async function loadLedger(forceRefresh = false): Promise<PersonalLedgerState> {
   if (!forceRefresh && cachedLedger) return cachedLedger;
-  const response = await api("/api/moneytracker");
+  const response = await api(forceRefresh ? "/api/moneytracker?refresh=1" : "/api/moneytracker");
   if (response.status === 401) throw new Error("Sign in to MoneyTracker first.");
   if (!response.ok) throw new Error("MoneyTracker could not be opened.");
   const parsed = normalizeLedger((await response.json()) as PersonalLedgerState);
