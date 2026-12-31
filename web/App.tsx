@@ -1167,7 +1167,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   const budgetLimitPaise = budget?.overallLimitPaise ?? null;
   const todayDay = startOfIndiaDay(today);
   const pace = useMemo(
-    () => monthPace(savingsTransactions, month, viewingToday ? todayDay : focusIso, budgetLimitPaise),
+    () => monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budgetLimitPaise),
     [savingsTransactions, month.year, month.month, viewingToday, todayDay, focusIso, budgetLimitPaise],
   );
   const daySpend = useMemo(() => spentOnDay(savingsTransactions, focusIso), [savingsTransactions, focusIso]);
@@ -1201,7 +1201,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     return { focusRows: selected, earlier: previous };
   }, [visible, focusDay, weekDayKeys]);
   const weekSpentPaise = useMemo(() => {
-    const dailyNet = new Map<string, number>();
+    const dailyNet = new Map<number, number>();
     for (const txn of savingsTransactions) {
       if (!affectsTotals(txn)) continue;
       const day = startOfIndiaDay(txn.transactionDate);
