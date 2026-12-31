@@ -1441,19 +1441,33 @@ function PaymentsScreen({ session, refresh, onNotify, onAdd, searchFocusTick, dr
   const allCategories = session.state.categories.length > 0 ? session.state.categories : CategoryCatalog.standard().categories;
   const methodChips: string[] = ["All", "UPI", "Debit Card", "Net Banking", "Bank Transfer", "Cash", "Wallet", "Other"];
   const visibleTransactions = useMemo(() => session.visibleTransactions(), [session, session.state.transactions]);
-  const rows = useMemo(() => visibleTransactions
-    .filter((txn) => txn.paymentMethod !== "Credit Card")
-    .filter((txn) => yearMonthContains(month, txn.transactionDate))
-    .filter((txn) => `${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}`.toLowerCase().includes(query.toLowerCase()) || displayPaise(txn.amountPaise).includes(query))
-    .filter((txn) => chip === "All" || txn.categoryID === chip)
-    .filter((txn) => method === "All" || (method.startsWith("card:") ? txn.cardLast4 === method.slice(5) : txn.paymentMethod === method))
-    .filter((txn) => payFilter === "all" || paymentKind(txn) === payFilter)
-    .filter((txn) => !categoryFilter || txn.categoryID === categoryFilter.id)
-    .filter((txn) => dayFilter == null || indiaParts(txn.transactionDate).day === dayFilter)
-    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate)),
-  [visibleTransactions, month.year, month.month, query, chip, method, payFilter, categoryFilter, dayFilter]);
-  const spentTotal = rows.filter((txn) => paymentKind(txn) === "spent").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
-  const receivedTotal = rows.filter((txn) => paymentKind(txn) === "received").reduce((sum, txn) => sum + Math.abs(txn.amountPaise), 0);
+  const filteredPayments = useMemo(() => {
+    const result: Transaction[] = [];
+    let spentTotal = 0;
+    let receivedTotal = 0;
+    const normalizedQuery = query.toLowerCase();
+
+    // Apply all filters in one pass and calculate footer totals as rows are
+    // accepted, avoiding temporary arrays and two additional ledger scans.
+    for (const txn of visibleTransactions) {
+      if (txn.paymentMethod === "Credit Card" || !yearMonthContains(month, txn.transactionDate)) continue;
+      const searchable = \`${txn.merchant} ${txn.amountPaise} ${txn.categoryID} ${txn.paymentMethod}\`.toLowerCase();
+      if (normalizedQuery && !searchable.includes(normalizedQuery) && !displayPaise(txn.amountPaise).includes(query)) continue;
+      if (chip !== "All" && txn.categoryID !== chip) continue;
+      if (method !== "All" && !(method.startsWith("card:") ? txn.cardLast4 === method.slice(5) : txn.paymentMethod === method)) continue;
+      const kind = paymentKind(txn);
+      if (payFilter !== "all" && kind !== payFilter) continue;
+      if (categoryFilter && txn.categoryID !== categoryFilter.id) continue;
+      if (dayFilter != null && indiaParts(txn.transactionDate).day !== dayFilter) continue;
+
+      result.push(txn);
+      if (kind === "spent") spentTotal += Math.abs(txn.amountPaise);
+      if (kind === "received") receivedTotal += Math.abs(txn.amountPaise);
+    }
+    result.sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+    return { rows: result, spentTotal, receivedTotal };
+  }, [visibleTransactions, month.year, month.month, query, chip, method, payFilter, categoryFilter, dayFilter]);
+  const { rows, spentTotal, receivedTotal } = filteredPayments;
   const groups = groupByDay(rows);
   const open = visibleTransactions.find((txn) => txn.id === openId) ?? null;
   const activeSheetFilters = (chip !== "All" ? 1 : 0) + (method !== "All" ? 1 : 0);
@@ -2995,8 +3009,8 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
 
   const cards = session.state.creditCards;
   const now = nowIso();
-  const knownLast4 = new Set(cards.map((card) => card.last4));
-  const visible = session.visibleTransactions();
+  const knownLast4 = useMemo(() => new Set(cards.map((card) => card.last4)), [cards]);
+  const visible = useMemo(() => session.visibleTransactions(), [session, session.state.transactions]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const reviewID = params.get("review");
@@ -3006,22 +3020,34 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
     const query = params.toString();
     window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   }, [session, visible]);
-  const untagged = visible
+  const untagged = useMemo(() => visible
     .filter((txn) => (txn.paymentMethod === "Credit Card" || txn.cardLast4 != null) && (!txn.cardLast4 || !knownLast4.has(txn.cardLast4)))
-    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate)),
+  [visible, knownLast4]);
 
-  const cycles = cards.map((card) => {
+  const cycles = useMemo(() => cards.map((card) => {
     const effectiveBillingDay = card.statementDate
       ? Math.min(28, Math.max(1, indiaParts(card.statementDate).day))
       : card.billingDay;
     const cycle = cardCycle(effectiveBillingDay, now);
     return { card, cycle, status: session.cardStatus(card) };
-  });
+  }), [cards, now.slice(0, 10), session, session.state.transactions]);
   const totalLimit = cards.reduce((sum, card) => sum + card.limitPaise, 0);
   const totalBalance = cycles.reduce((sum, item) => sum + item.status.currentBalancePaise, 0);
   const totalOutstanding = cycles.reduce((sum, item) => sum + (item.status.outstandingPaise ?? 0), 0);
   const totalAvailable = Math.max(0, totalLimit - totalBalance);
-  const selected = cycles.find((item) => item.card.id === openId) ?? null;
+  const selected = useMemo(() => cycles.find((item) => item.card.id === openId) ?? null, [cycles, openId]);
+  const cardTransactionsByLast4 = useMemo(() => {
+    const grouped = new Map<string, Transaction[]>();
+    for (const txn of visible) {
+      if (!txn.cardLast4) continue;
+      const group = grouped.get(txn.cardLast4) ?? [];
+      group.push(txn);
+      grouped.set(txn.cardLast4, group);
+    }
+    for (const group of grouped.values()) group.sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+    return grouped;
+  }, [visible]);
   const totalUtil = totalLimit > 0 ? Math.round((totalBalance / totalLimit) * 100) : 0;
   const editTxn = editTxnId ? visible.find((txn) => txn.id === editTxnId) ?? null : null;
 
@@ -3221,9 +3247,7 @@ function CardsScreen({ session, refresh }: { session: LedgerSession; refresh: ()
 
       {selected ? (() => {
         const { card, cycle, status } = selected;
-        const cardTxns = visible
-          .filter((txn) => txn.cardLast4 === card.last4)
-          .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
+        const cardTxns = cardTransactionsByLast4.get(card.last4) ?? [];
         const statementHistory = (() => {
           const list = [...(card.statements ?? [])];
           if (card.statementDate && card.statementDuePaise != null && !list.some((item) => item.statementDate === card.statementDate)) {
