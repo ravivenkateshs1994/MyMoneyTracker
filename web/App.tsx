@@ -2732,10 +2732,11 @@ function ManualFields({ session, refresh, onSaved, defaultMethod, scope = "savin
             placeholder="0.00"
           />
         </div>
-        <div className="settings-field">
+        <div className="settings-field manual-date-field">
           <label htmlFor="manual-date">Date</label>
           <input
             id="manual-date"
+            className="manual-date-input"
             type="date"
             value={date}
             onChange={(event) => setDate(event.target.value)}
