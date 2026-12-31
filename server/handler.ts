@@ -209,7 +209,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         unlocked: userExists && user != null,
         username: user?.username ?? null,
         mfaEnabled: Boolean(user?.totp_enabled && user?.totp_secret),
-        pinConfigured: user ? Boolean(await readPin()) : false,
+        pinConfigured: Boolean(await readPin()),
         storage: "supabase",
       });
       return true;
