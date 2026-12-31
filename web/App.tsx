@@ -84,8 +84,6 @@ export default function App() {
   const [username, setUsername] = useState<string | null>(null);
   const [pinConfigured, setPinConfigured] = useState(false);
   const [pinPassed, setPinPassed] = useState(false);
-  const [pinConfigured, setPinConfigured] = useState(false);
-  const [pinPassed, setPinPassed] = useState(false);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -143,14 +141,6 @@ function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const setup = async () => {
-    if (pin.length < 6) { setError("Use a 6-digit PIN."); return; }
-    if (!confirm) { setConfirm(pin); setPin(""); setError("Enter the PIN again to confirm."); return; }
-    if (pin !== confirm) { setConfirm(""); setPin(""); setError("PINs did not match. Start again."); return; }
-    setBusy(true);
-    try { await setupPin(pin); onSetup(); } catch (e) { setError(e instanceof Error ? e.message : "Could not save PIN."); }
-    finally { setBusy(false); }
-  };
   const submit = async (value: string) => {
     setPin(value);
     if (value.length !== 6 || busy) return;
