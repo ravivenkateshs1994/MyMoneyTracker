@@ -398,7 +398,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "Sign in first." });
         return true;
       }
-      send(res, 200, await readLedger());
+      send(res, 200, await readLedger(url.searchParams.get("refresh") === "1"));
       return true;
     }
 
