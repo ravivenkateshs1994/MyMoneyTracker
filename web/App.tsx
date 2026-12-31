@@ -815,6 +815,8 @@ function glassTintFor(layer: HTMLElement): "dark" | "light" {
 function Shell({ session, username, tick, refresh, onReload, onLock }: { session: LedgerSession; username: string | null; tick: number; refresh: () => void; onReload: () => Promise<void>; onLock: () => Promise<void> }) {
   const initial = routeFromPath(window.location.pathname);
   const [tab, setTab] = useState<Tab>(initial.tab);
+  // Keep navigation feedback urgent; defer mounting data-heavy screen content.
+  const renderedTab = useDeferredValue(tab);
   const [adding, setAdding] = useState(false);
   const [addPresetCash, setAddPresetCash] = useState(false);
   const openAdd = (cashPreset = false) => {
@@ -826,6 +828,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
     setAddPresetCash(false);
   };
   const [planPage, setPlanPage] = useState<PlanPage>(initial.planPage);
+  const renderedPlanPage = useDeferredValue(planPage);
   const [wrapOpen, setWrapOpen] = useState(false);
   const [wrapWeekStartIso, setWrapWeekStartIso] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -1029,7 +1032,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             </button>
           </div>
         ) : null}
-        {tab === "home" ? (
+        {renderedTab === "home" ? (
           <HomeScreen
             session={session}
             username={username}
@@ -1042,7 +1045,7 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             onWeekStartChange={setWrapWeekStartIso}
           />
         ) : null}
-        {tab === "payments" ? (
+        {renderedTab === "payments" ? (
           <PaymentsScreen
             key={drill ? JSON.stringify(drill) : "all"}
             session={session}
@@ -1053,9 +1056,9 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
             drill={drill}
           />
         ) : null}
-        {tab === "cards" ? <CardsScreen session={session} refresh={refresh} /> : null}
-        {tab === "insights" ? <InsightsScreen session={session} onAddCash={() => openAdd(true)} /> : null}
-        {tab === "plan" ? <PlanScreen session={session} refresh={refresh} page={planPage} setPage={(next) => navigate("plan", next)} onLock={onLock} /> : null}
+        {renderedTab === "cards" ? <CardsScreen session={session} refresh={refresh} /> : null}
+        {renderedTab === "insights" ? <InsightsScreen session={session} onAddCash={() => openAdd(true)} /> : null}
+        {renderedTab === "plan" ? <PlanScreen session={session} refresh={refresh} page={renderedPlanPage} setPage={(next) => navigate("plan", next)} onLock={onLock} /> : null}
       </div>
       <nav className={`mobile-nav ${scrolled ? "show-tablet" : ""}`} aria-label="Mobile navigation">
         {navItems.map(([id, , shortLabel, icon]) => (
