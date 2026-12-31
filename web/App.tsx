@@ -1159,11 +1159,18 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     () => savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed"),
     [savingsTransactions],
   );
-  const figures = summarizeMonth(savingsTransactions, month);
-  const budget = session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month);
-  const pace = monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budget?.overallLimitPaise ?? null);
-  const daySpend = spentOnDay(savingsTransactions, focusIso);
-  const sbBalance = session.savingsBalanceAvailable();
+  const figures = useMemo(() => summarizeMonth(savingsTransactions, month), [savingsTransactions, month.year, month.month]);
+  const budget = useMemo(
+    () => session.state.budgets.find((item) => item.month.year === month.year && item.month.month === month.month),
+    [session.state.budgets, month.year, month.month],
+  );
+  const budgetLimitPaise = budget?.overallLimitPaise ?? null;
+  const pace = useMemo(
+    () => monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budgetLimitPaise),
+    [savingsTransactions, month.year, month.month, viewingToday, today, focusIso, budgetLimitPaise],
+  );
+  const daySpend = useMemo(() => spentOnDay(savingsTransactions, focusIso), [savingsTransactions, focusIso]);
+  const sbBalance = useMemo(() => session.savingsBalanceAvailable(), [session, session.state.transactions, session.state.savingsStartingBalance]);
   const incomeLeftPaise = figures.incomePaise - figures.consumptionExpensePaise;
   const incomeDailyAllowancePaise = figures.incomePaise > 0
     ? Math.trunc(Math.max(0, incomeLeftPaise) / Math.max(1, pace.remainingDays))
@@ -1192,7 +1199,20 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     }
     return { focusRows: selected, earlier: previous };
   }, [visible, focusDay, weekDayKeys]);
-  const weekSpentPaise = days.reduce((sum, iso) => sum + spentOnDay(savingsTransactions, iso), 0);
+  const weekSpentPaise = useMemo(() => {
+    const dailyNet = new Map<string, number>();
+    for (const txn of savingsTransactions) {
+      if (!affectsTotals(txn)) continue;
+      const day = startOfIndiaDay(txn.transactionDate);
+      if (!weekDayKeys.has(day)) continue;
+      const current = dailyNet.get(day) ?? 0;
+      if (txn.flags.countsAsConsumptionExpense) dailyNet.set(day, current + txn.amountPaise);
+      if (txn.flags.reducesConsumptionExpense) dailyNet.set(day, (dailyNet.get(day) ?? current) - txn.amountPaise);
+    }
+    let total = 0;
+    for (const day of weekDayKeys) total += Math.max(0, dailyNet.get(day) ?? 0);
+    return total;
+  }, [savingsTransactions, weekDayKeys]);
   const istHour = new Date(Date.now() + 5.5 * 60 * 60 * 1000).getUTCHours();
   const greeting = istHour < 5 ? "Good night" : istHour < 12 ? "Good morning" : istHour < 17 ? "Good afternoon" : "Good evening";
   const rawName = session.state.settings.displayName?.trim() || username?.trim() || "";
