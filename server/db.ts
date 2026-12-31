@@ -31,6 +31,11 @@ interface TrackerRow {
 
 let client: SupabaseClient | null = null;
 
+// Warm-instance cache for the single ledger row. Explicit refreshes bypass it.
+const LEDGER_CACHE_TTL_MS = 30_000;
+let ledgerCache: { value: PersonalLedgerState; expiresAt: number } | null = null;
+let ledgerReadInFlight: Promise<PersonalLedgerState> | null = null;
+
 function supabase(): SupabaseClient {
   loadEnv();
   if (client) return client;
@@ -51,10 +56,21 @@ async function readRow(): Promise<TrackerRow | null> {
   return (data as TrackerRow | null) ?? null;
 }
 
-export async function readLedger(): Promise<PersonalLedgerState> {
-  const row = await readRow();
-  if (!row?.ledger) return emptyLedger(new Date().toISOString());
-  return normalizeLedger(row.ledger);
+export async function readLedger(forceRefresh = false): Promise<PersonalLedgerState> {
+  if (!forceRefresh && ledgerCache && ledgerCache.expiresAt > Date.now()) return ledgerCache.value;
+  if (!forceRefresh && ledgerReadInFlight) return ledgerReadInFlight;
+  const read = (async () => {
+    const row = await readRow();
+    const value = row?.ledger ? normalizeLedger(row.ledger) : emptyLedger(new Date().toISOString());
+    ledgerCache = { value, expiresAt: Date.now() + LEDGER_CACHE_TTL_MS };
+    return value;
+  })();
+  if (!forceRefresh) ledgerReadInFlight = read;
+  try {
+    return await read;
+  } finally {
+    if (!forceRefresh && ledgerReadInFlight === read) ledgerReadInFlight = null;
+  }
 }
 
 export async function writeLedger(state: PersonalLedgerState): Promise<void> {
@@ -68,6 +84,7 @@ export async function writeLedger(state: PersonalLedgerState): Promise<void> {
     updated_at: new Date().toISOString(),
   });
   if (error) throw new Error(`Supabase could not save MoneyTracker data: ${error.message}`);
+  ledgerCache = { value: normalizeLedger(state), expiresAt: Date.now() + LEDGER_CACHE_TTL_MS };
 }
 
 export async function readPin(): Promise<PinRecord | null> {
