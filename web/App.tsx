@@ -1171,15 +1171,25 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     : null;
   const [filter, setFilter] = useState<PayFilter>("all");
   const weekday = WEEKDAYS[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()];
-  const visible = transactions
+  const visible = useMemo(() => transactions
     .filter((txn) => {
       if (filter === "spent") return txn.flags.countsAsConsumptionExpense;
       if (filter === "received") return txn.flags.countsAsIncome || txn.transactionType === "Refund";
       return true;
     })
-    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate));
-  const focusRows = visible.filter((txn) => startOfIndiaDay(txn.transactionDate) === startOfIndiaDay(focusIso));
-  const earlier = visible.filter((txn) => !focusRows.includes(txn) && days.some((day) => startOfIndiaDay(day) === startOfIndiaDay(txn.transactionDate)));
+    .sort((a, b) => b.transactionDate.localeCompare(a.transactionDate)), [transactions, filter]);
+  const focusDay = startOfIndiaDay(focusIso);
+  const weekDayKeys = useMemo(() => new Set(days.map((day) => startOfIndiaDay(day))), [days.join("|")]);
+  const { focusRows, earlier } = useMemo(() => {
+    const selected: Transaction[] = [];
+    const previous: Transaction[] = [];
+    for (const txn of visible) {
+      const txnDay = startOfIndiaDay(txn.transactionDate);
+      if (txnDay === focusDay) selected.push(txn);
+      else if (weekDayKeys.has(txnDay)) previous.push(txn);
+    }
+    return { focusRows: selected, earlier: previous };
+  }, [visible, focusDay, weekDayKeys]);
   const weekSpentPaise = days.reduce((sum, iso) => sum + spentOnDay(savingsTransactions, iso), 0);
   const istHour = new Date(Date.now() + 5.5 * 60 * 60 * 1000).getUTCHours();
   const greeting = istHour < 5 ? "Good night" : istHour < 12 ? "Good morning" : istHour < 17 ? "Good afternoon" : "Good evening";
