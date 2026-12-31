@@ -462,6 +462,31 @@ input[type="date"] {
   max-width: 100%;
 }
 
+/* The native date picker has an intrinsic width on some mobile browsers.
+   Constrain the manual-entry date field independently of that intrinsic size. */
+.manual-date-field {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.manual-date-input {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-inline: 8px;
+  font-size: 14px;
+}
+.manual-date-input::-webkit-date-and-time-value {
+  min-height: 1.2em;
+  text-align: left;
+}
+.manual-date-input::-webkit-calendar-picker-indicator {
+  margin: 0;
+  padding: 0;
+}
+
 .primary {
   width: 100%;
   border: 0;
