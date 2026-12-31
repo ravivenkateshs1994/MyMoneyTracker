@@ -91,7 +91,12 @@ Ignored header
     expect(figures.consumptionExpensePaise).toBe(25_000);
   });
 
-  test("legacy XLS and ODS files are not accepted", () => {\n    expect(detectStatementKind("legacy.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]))).toBe("unknown");\n    expect(detectStatementKind("legacy.ods", new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toBe("unknown");\n  });\n\n  test("HTML table export is read as a table", () => {
+  test("legacy XLS and ODS files are not accepted", () => {
+    expect(detectStatementKind("legacy.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]))).toBe("unknown");
+    expect(detectStatementKind("legacy.ods", new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toBe("unknown");
+  });
+
+  test("HTML table export is read as a table", () => {
     const world = new TestWorld();
     const html = `<html><body><table>
 <tr><td>Date</td><td>Narration</td><td>Debit</td><td>Credit</td></tr>
