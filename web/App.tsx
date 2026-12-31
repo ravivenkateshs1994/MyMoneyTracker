@@ -3582,7 +3582,7 @@ function StatementPicker({ session, refresh, onImported, kind = "account", cardI
       <div className="dropzone">
         <strong>{isCard ? "Credit card statement" : "Bank account statement"} · CSV, Excel, or PDF</strong>
         <span className="caption">Read on this computer. Scanned image PDFs need a CSV or Excel export instead.</span>
-        <input ref={fileInputRef} type="file" accept=".csv,.txt,.xlsx,.pdf,text/csv,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={async (event) => {
+        <input ref={fileInputRef} type="file" accept=".csv,.txt,.xlsx,.html,.htm,.pdf,text/csv,text/plain,text/html,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={async (event) => {
           const file = event.target.files?.[0];
           if (!file) return;
           const buffer = new Uint8Array(await file.arrayBuffer());
