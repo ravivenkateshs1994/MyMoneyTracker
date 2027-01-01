@@ -238,22 +238,22 @@ describe("SMS + email ingest enrichment", () => {
     expect(enrichDuplicateTransaction(existing, email)).toBeNull();
   });
 
-  test("does not match when either transaction reference is missing", () => {
+  test("matches an exact timestamp when the email omits the SMS transaction reference", () => {
     const existing = makeTxn({ bankReferenceID: "435612345678" });
     const email = parseIngestText(
       "Transaction of INR 450.00 on Dec 25, 2026 at 01:15 PM. Payee: Swiggy Instamart",
       categories,
     )!;
-    expect(findIngestDuplicate([existing], email)).toBeNull();
+    expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
   });
 
-  test("does not treat an exact timestamp and amount as duplicate without references", () => {
+  test("matches an exact timestamp when neither message has a transaction reference", () => {
     const existing = makeTxn({ bankReferenceID: null });
     const email = parseIngestText(
       "Transaction of INR 450.00 on Dec 25, 2026 at 01:15 PM. Payee: Swiggy Instamart",
       categories,
     )!;
-    expect(findIngestDuplicate([existing], email)).toBeNull();
+    expect(findIngestDuplicate([existing], email)?.id).toBe(existing.id);
   });
 
   test("does not enrich when date or amount does not match", () => {
