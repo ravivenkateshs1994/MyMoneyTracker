@@ -153,7 +153,8 @@ export default function App() {
       <span className="security-loading-caption">Preparing your private finance space…</span>
     </main>
   );
-  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
+  if (!ready) return <LedgerSkeleton label="Restoring your workspace" />;
+  if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
     const fresh = await LedgerSession.open(true);
