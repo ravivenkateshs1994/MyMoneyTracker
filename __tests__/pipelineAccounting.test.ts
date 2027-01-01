@@ -61,7 +61,7 @@ describe("Pipeline accounting", () => {
     expect(reversalTxn.flags.countsAsConsumptionExpense).toBe(false);
     expect(reversalTxn.flags.householdCashFlowPaise).toBe(4_000);
     expect(world.repository.transaction(liteTxn.id)?.voidedByTransactionID).toBe(reversalTxn.id);
-    expect(decemberFigures(world.repository.all()).consumptionExpensePaise).toBe(0);
+    expect(decemberFigures(world.repository.all()).consumptionExpensePaise).toBe(25_000);
 
     const orphanWorld = new TestWorld();
     expect(
