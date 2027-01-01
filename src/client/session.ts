@@ -190,9 +190,14 @@ export class LedgerSession {
   } | null {
     const start = this.state.savingsStartingBalance;
     if (!start) return null;
-    const movementPaise = this.savingsTransactions()
-      .filter((txn) => affectsTotals(txn) && indiaDateString(txn.transactionDate) >= start.asOfDate)
-      .reduce((sum, txn) => sum + txn.flags.householdCashFlowPaise, 0);
+    // Keep the original debit in the cash ledger even when a reversal voids it
+    // for spending totals. The reversal contributes its own credit on its date.
+    // This preserves correct balances for opening dates before or between the pair.
+    let movementPaise = 0;
+    for (const txn of this.savingsTransactions()) {
+      if (txn.reviewStatus !== "confirmed" || indiaDateString(txn.transactionDate) < start.asOfDate) continue;
+      movementPaise += txn.flags.householdCashFlowPaise;
+    }
     return {
       asOfDate: start.asOfDate,
       startingBalancePaise: start.amountPaise,
