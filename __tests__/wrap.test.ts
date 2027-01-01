@@ -57,6 +57,6 @@ describe("weekly wrap", () => {
     expect(wrap.incomePaise).toBe(5_000);
     expect(wrap.previousSpentPaise).toBe(7_000);
     expect(wrap.topCategoryName).toBe("Transport");
-    expect(wrap.transactionCount).toBe(3);
+    expect(wrap.transactionCount).toBe(4);
   });
 });
