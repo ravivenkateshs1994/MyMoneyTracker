@@ -175,7 +175,7 @@ export default function App() {
   }, [unlocked, pinPassed, idleLockMs]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
-  if (!ready) return <LedgerSkeleton label="Restoring MoneyTracker" />;
+  if (!ready) return <PinLockScreen configured username={null} loading onUnlock={() => undefined} onSetup={() => undefined} onSignOut={async () => undefined} />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
@@ -183,16 +183,7 @@ export default function App() {
     setSession(fresh);
     refresh();
   };
-  if (!pinPassed) return (
-    <div className="pin-lock-backdrop">
-      <div className="pin-lock-backdrop-background" aria-hidden="true" inert>
-        {session?.state.settings.onboardingComplete
-          ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); setPinPassed(false); }} />
-          : <LedgerSkeleton label="MoneyTracker locked" />}
-      </div>
-      <PinLockScreen configured={pinConfigured} username={username} onUnlock={(state) => { setSession(new LedgerSession(state)); window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
-    </div>
-  );
+  if (!pinPassed) return <PinLockScreen configured={pinConfigured} username={username} onUnlock={(state) => { setSession(new LedgerSession(state)); window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
@@ -210,11 +201,11 @@ export default function App() {
 }
 
 
-function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: { configured: boolean; username: string | null; onUnlock: (state: PersonalLedgerState) => void; onSetup: () => void; onSignOut: () => Promise<void> }) {
+function PinLockScreen({ configured, username, loading = false, onUnlock, onSetup, onSignOut }: { configured: boolean; username: string | null; loading?: boolean; onUnlock: (state: PersonalLedgerState) => void; onSetup: () => void; onSignOut: () => Promise<void> }) {
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(loading);
   const submit = async (value: string) => {
     setPin(value);
     if (value.length !== 6 || busy) return;
@@ -227,12 +218,12 @@ function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: {
     <section className="pin-lock-panel" aria-labelledby="pin-lock-title">
       <div className="pin-lock-brand"><span className="pin-lock-appmark">MM</span><span>MyMoneyTracker</span></div>
       <p className="pin-lock-eyebrow">{configured ? "PRIVATE FINANCE SPACE" : "SECURE YOUR ACCOUNT"}</p>
-      <h1 id="pin-lock-title">{configured ? "Welcome back" : confirm ? "Confirm your PIN" : "Create your PIN"}</h1>
+      <h1 id="pin-lock-title">{loading ? "Securing your session" : configured ? "Welcome back" : confirm ? "Confirm your PIN" : "Create your PIN"}</h1>
       <p className="pin-lock-user">{username ?? "Your money, organised"}</p>
       <div className="pin-dots" aria-label={`${pin.length} of 6 digits entered`}>{Array.from({length:6},(_,i)=><span key={i} className={i<pin.length?"filled":""}/>)}</div>
-      {error ? <p className="pin-lock-error" role="alert">{error}</p> : <p className="pin-lock-hint">{configured ? "Enter your 6-digit PIN to continue" : "Choose a 6-digit PIN for quick, secure access"}</p>}
+      {error ? <p className="pin-lock-error" role="alert">{error}</p> : <p className="pin-lock-hint">{loading ? "Preparing secure access…" : configured ? "Enter your 6-digit PIN to continue" : "Choose a 6-digit PIN for quick, secure access"}</p>}
       <div className="pin-keypad" aria-label="PIN keypad">{["1","2","3","4","5","6","7","8","9","", "0", "⌫"].map((key,i)=><button key={i} type="button" aria-label={key==="⌫"?"Delete last digit":key?key:undefined} disabled={!key || busy} onClick={()=>key==="⌫"?setPin(v=>v.slice(0,-1)):submit(pin+key)}>{key==="⌫"?"⌫":key}</button>)}</div>
-      <button className="pin-lock-signout" type="button" onClick={onSignOut}>Sign out</button>
+      {!loading && <button className="pin-lock-signout" type="button" onClick={onSignOut}>Sign out</button>}
     </section>
   </main>;
 }
