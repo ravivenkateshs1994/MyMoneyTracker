@@ -719,7 +719,6 @@ export function computeSalaryRunway(input: {
     const d = indiaDateString(txn.transactionDate);
     if (d < cycleStart || d > today) continue;
     if (txn.flags.countsAsConsumptionExpense) spentPaise = saturatingAdd(spentPaise, txn.amountPaise);
-    else if (txn.flags.reducesConsumptionExpense) spentPaise = Math.max(0, spentPaise - txn.amountPaise);
   }
   const dailyPacePaise = Math.round(spentPaise / elapsedDays);
   const upcomingBillsPaise = Math.max(0, Math.trunc(input.upcomingBillsPaise ?? 0));
@@ -805,13 +804,9 @@ export function buildSalaryCycleHistory(
     const salaryPaise = inPeriod
       .filter((txn) => txn.flags.countsAsIncome || txn.transactionType === "Income")
       .reduce((total, txn) => saturatingAdd(total, Math.abs(txn.amountPaise)), 0);
-    const grossSpent = inPeriod
+    const spentPaise = inPeriod
       .filter((txn) => txn.flags.countsAsConsumptionExpense || txn.flags.countsAsInvestment)
       .reduce((total, txn) => saturatingAdd(total, Math.abs(txn.amountPaise)), 0);
-    const refunds = inPeriod
-      .filter((txn) => txn.flags.reducesConsumptionExpense)
-      .reduce((total, txn) => saturatingAdd(total, Math.abs(txn.amountPaise)), 0);
-    const spentPaise = Math.max(0, grossSpent - refunds);
     const savedPaise = Math.max(0, salaryPaise - spentPaise);
     const excessFromPrevPaise = Math.max(0, spentPaise - salaryPaise);
     const spentPct = salaryPaise > 0 ? Math.round((spentPaise * 100) / salaryPaise) : 0;
