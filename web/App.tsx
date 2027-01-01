@@ -1233,20 +1233,14 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     () => savingsViewTransactions(session.visibleTransactions()),
     [session, session.state.transactions],
   );
-  // Reuse one daily aggregation for the selected day, week total, and calendar
-  // markers instead of scanning the complete ledger separately for each day.
-  const dailyNetSpend = useMemo(() => {
+  // Aggregate gross daily spending once for the headline, week total, and markers.
+  const dailyGrossSpend = useMemo(() => {
     const totals = new Map<number, number>();
     for (const txn of savingsTransactions) {
       if (!affectsTotals(txn)) continue;
+      if (!txn.flags.countsAsConsumptionExpense && txn.transactionType !== "Expense") continue;
       const day = startOfIndiaDay(txn.transactionDate);
-      let net = totals.get(day) ?? 0;
-      // Keep the daily headline consistent with the transaction list. Older or
-      // imported Expense rows may have an unset consumption flag, while the UI
-      // still correctly classifies their transactionType as spending.
-      if (txn.flags.countsAsConsumptionExpense || txn.transactionType === "Expense") net += Math.abs(txn.amountPaise);
-      if (txn.flags.reducesConsumptionExpense) net -= Math.abs(txn.amountPaise);
-      totals.set(day, net);
+      totals.set(day, (totals.get(day) ?? 0) + Math.abs(txn.amountPaise));
     }
     return totals;
   }, [savingsTransactions]);
@@ -1309,9 +1303,9 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
   }, [visible, focusDay, weekDayKeys]);
   const weekSpentPaise = useMemo(() => {
     let total = 0;
-    for (const day of weekDayKeys) total += Math.max(0, dailyNetSpend.get(day) ?? 0);
+    for (const day of weekDayKeys) total += dailyGrossSpend.get(day) ?? 0;
     return total;
-  }, [dailyNetSpend, weekDayKeys]);
+  }, [dailyGrossSpend, weekDayKeys]);
   const istHour = new Date(Date.now() + 5.5 * 60 * 60 * 1000).getUTCHours();
   const greeting = istHour < 5 ? "Good night" : istHour < 12 ? "Good morning" : istHour < 17 ? "Good afternoon" : "Good evening";
   const rawName = session.state.settings.displayName?.trim() || username?.trim() || "";
@@ -1402,7 +1396,7 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
             const dayStart = startOfIndiaDay(iso);
             const todayStart = startOfIndiaDay(today);
             const isFuture = dayStart > todayStart;
-            const spent = !isFuture && (dailyNetSpend.get(dayStart) ?? 0) > 0;
+            const spent = !isFuture && (dailyGrossSpend.get(dayStart) ?? 0) > 0;
             const isToday = dayStart === todayStart;
             const isFocus = dayStart === startOfIndiaDay(focusIso);
             return (
