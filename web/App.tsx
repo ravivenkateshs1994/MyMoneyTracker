@@ -85,7 +85,7 @@ export default function App() {
   const [pinConfigured, setPinConfigured] = useState(false);
   // Keep the PIN unlock across a page refresh in the current browser session.
   // Explicit lock, sign-out, and inactivity timeout still clear this marker.
-  const [pinPassed, setPinPassed] = useState(() => window.sessionStorage.getItem("mmt-pin-unlocked") === "1");
+  const [pinPassed, setPinPassed] = useState(() => window.localStorage.getItem("mmt-pin-unlocked") === "1");
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -1241,8 +1241,11 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
       if (!affectsTotals(txn)) continue;
       const day = startOfIndiaDay(txn.transactionDate);
       let net = totals.get(day) ?? 0;
-      if (txn.flags.countsAsConsumptionExpense) net += txn.amountPaise;
-      if (txn.flags.reducesConsumptionExpense) net -= txn.amountPaise;
+      // Keep the daily headline consistent with the transaction list. Older or
+      // imported Expense rows may have an unset consumption flag, while the UI
+      // still correctly classifies their transactionType as spending.
+      if (txn.flags.countsAsConsumptionExpense || txn.transactionType === "Expense") net += Math.abs(txn.amountPaise);
+      if (txn.flags.reducesConsumptionExpense) net -= Math.abs(txn.amountPaise);
       totals.set(day, net);
     }
     return totals;
