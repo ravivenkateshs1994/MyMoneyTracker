@@ -139,14 +139,12 @@ export default function App() {
       if (document.visibilityState === "hidden") check();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("blur", check);
     window.addEventListener("mmt-idle-lock-change", onSettingsChange);
     schedule();
     return () => {
       window.clearTimeout(timer);
       activityEvents.forEach((name) => window.removeEventListener(name, schedule));
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("blur", check);
       window.removeEventListener("mmt-idle-lock-change", onSettingsChange);
     };
   }, [unlocked, pinPassed, idleLockMs]);
