@@ -8,7 +8,7 @@ import { monthPace, weekDays } from "../src/core/pace";
 import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, categoryTotalsInDateRange, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
-import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
+import { affectsTotals, type CreditCardAccount, type PaymentMethod, type PersonalLedgerState, type Transaction, type TransactionType } from "../src/core/types";
 import { methodSpend, weeklyWrap } from "../src/core/wrap";
 import { exportTransactionsCSV, readyRowNumbers } from "../src/data/csv";
 import { commitStatementFile, detectCardStatementInfo, previewStatementFile, type CardStatementInfo } from "../src/data/statements";
