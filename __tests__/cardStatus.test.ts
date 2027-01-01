@@ -19,6 +19,7 @@ describe("credit card balance from statements", () => {
 
     expect(session.cardStatus(card).hasStatement).toBe(false);
     expect(session.cardStatus(card).currentBalancePaise).toBe(200_000);
+    expect(session.cardSpendPaise("3002", 0, Number.MAX_SAFE_INTEGER)).toBe(500_000);
 
     session.recordCardStatement("c1", { periodEnd: "2026-12-12T06:30:00.000Z", duePaise: 589_791, estimated: false, dueDate: null });
     importCard(session, "2026-12-14,SWIGGY,400.00,\n2026-12-20,BBPS Payment received,,2000.00");
