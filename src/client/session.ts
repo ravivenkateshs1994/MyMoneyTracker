@@ -207,7 +207,9 @@ export class LedgerSession {
   }
 
   cardSpendPaise(last4: string, fromMs: number, toMs: number): number {
-    return this.cardSummary(last4, fromMs, toMs).balancePaise;
+    // Spending is gross purchases; refunds and payments affect outstanding balance,
+    // not the historical spend total.
+    return this.cardSummary(last4, fromMs, toMs).spentPaise;
   }
 
   cardSummary(last4: string, fromMs: number, toMs: number): { spentPaise: number; paidPaise: number; balancePaise: number } {
