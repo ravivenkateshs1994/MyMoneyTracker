@@ -144,7 +144,7 @@ export default function App() {
   }, [unlocked, pinPassed, idleLockMs]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
-  if (!ready) return (
+  if (!ready && window.sessionStorage.getItem("mmt-pin-unlocked") !== "1") return (
     <main className="security-loading" role="status" aria-live="polite">
       <div className="security-loading-mark">MM</div>
       <span className="security-loading-spinner" aria-hidden="true" />
