@@ -153,7 +153,7 @@ export default function App() {
       <span className="security-loading-caption">Preparing your private finance space…</span>
     </main>
   );
-  if (!ready) return <LedgerSkeleton label="Restoring your workspace" />;
+  if (!ready) return <main className="security-loading-check" aria-label="Restoring access" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
