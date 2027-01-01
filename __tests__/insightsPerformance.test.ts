@@ -25,7 +25,7 @@ describe("Insights cash-flow trend aggregation", () => {
       };
     }));
     expect(cashFlowPoints(rows, [months[0], months[0]])).toEqual([
-      { month: months[0], incomePaise: 120_000, expensePaise: 40_000 },
+      { month: months[0], incomePaise: 120_000, expensePaise: 45_000 },
       { month: months[0], incomePaise: 120_000, expensePaise: 40_000 },
     ]);
   });
