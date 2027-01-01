@@ -132,14 +132,20 @@ export default function App() {
     };
     const activityEvents = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
     activityEvents.forEach((name) => window.addEventListener(name, schedule, { passive: true }));
-    document.addEventListener("visibilitychange", check);
+    const onVisibilityChange = () => {
+      // Only evaluate the lock when the page is becoming hidden. A visibility
+      // transition back to visible can happen during refresh/restore and must
+      // not trigger the "Immediately" lock on its own.
+      if (document.visibilityState === "hidden") check();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("blur", check);
     window.addEventListener("mmt-idle-lock-change", onSettingsChange);
     schedule();
     return () => {
       window.clearTimeout(timer);
       activityEvents.forEach((name) => window.removeEventListener(name, schedule));
-      document.removeEventListener("visibilitychange", check);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("blur", check);
       window.removeEventListener("mmt-idle-lock-change", onSettingsChange);
     };
