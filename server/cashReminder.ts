@@ -32,6 +32,7 @@ export function buildDailySummaryNotification(
     if (txn.flags.countsAsConsumptionExpense) {
       spentPaise += Math.abs(txn.amountPaise);
       purchaseCount += 1;
+    }
     if (txn.flags.countsAsIncome || txn.transactionType === "Income") {
       incomePaise += Math.abs(txn.amountPaise);
     }
