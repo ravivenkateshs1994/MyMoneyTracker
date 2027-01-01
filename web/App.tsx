@@ -99,7 +99,7 @@ export default function App() {
         setUnlocked(status.unlocked);
         setUsername(status.username);
         setPinConfigured(Boolean(status.pinConfigured));
-        setPinPassed(status.unlocked && window.localStorage.getItem("mmt-pin-unlocked") === "1");
+        setPinPassed(status.unlocked && Boolean(status.pinConfigured) && window.localStorage.getItem("mmt-pin-unlocked") === "1");
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
