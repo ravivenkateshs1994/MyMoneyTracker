@@ -144,15 +144,7 @@ export default function App() {
   }, [unlocked, pinPassed, idleLockMs]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
-  if (!ready && window.sessionStorage.getItem("mmt-pin-unlocked") !== "1") return (
-    <main className="security-loading" role="status" aria-live="polite">
-      <div className="security-loading-mark">MM</div>
-      <span className="security-loading-spinner" aria-hidden="true" />
-      <p>SECURE ACCESS</p>
-      <h1>Securing your workspace</h1>
-      <span className="security-loading-caption">Preparing your private finance space…</span>
-    </main>
-  );
+  if (!ready) return <main className="security-loading-check" aria-label="Restoring access" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
