@@ -59,9 +59,8 @@ function summarizeRows(
 ): MonthlyFigures {
   const income = sum(rows.filter((txn) => txn.flags.countsAsIncome));
   const investment = sum(rows.filter((txn) => txn.flags.countsAsInvestment));
-  const grossExpense = sum(rows.filter((txn) => txn.flags.countsAsConsumptionExpense));
-  const refunds = sum(rows.filter((txn) => txn.flags.reducesConsumptionExpense));
-  const consumption = Math.max(0, grossExpense - refunds);
+  // Refunds are separate credits; they never erase purchase history.
+  const consumption = sum(rows.filter((txn) => txn.flags.countsAsConsumptionExpense));
   const net = saturatingAdd(saturatingAdd(income, -consumption), -investment);
   const bank = rows.reduce((total, txn) => saturatingAdd(total, txn.flags.householdCashFlowPaise), 0);
   return {
@@ -140,20 +139,10 @@ export function categoryTotalsInDateRange(
 
 function categoryTotalsFromRows(rows: Transaction[], catalog: CategoryCatalog): CategoryTotal[] {
   const sums = new Map<string, number>();
-  const byId = new Map(rows.map((txn) => [txn.id, txn]));
-
-  // Apply expenses first, then refunds, while resolving linked transactions
-  // through an index rather than repeatedly searching the complete row list.
+  // Category totals reflect gross purchase activity; refunds remain separate credits.
   for (const txn of rows) {
     if (!txn.flags.countsAsConsumptionExpense || txn.categoryID == null) continue;
     sums.set(txn.categoryID, saturatingAdd(sums.get(txn.categoryID) ?? 0, txn.amountPaise));
-  }
-  for (const txn of rows) {
-    if (!txn.flags.reducesConsumptionExpense) continue;
-    const original = txn.linkedTransactionID ? byId.get(txn.linkedTransactionID) : undefined;
-    const id = original?.categoryID ?? txn.categoryID;
-    if (!id || (original && !original.flags.countsAsConsumptionExpense)) continue;
-    sums.set(id, Math.max(0, (sums.get(id) ?? 0) - txn.amountPaise));
   }
 
   return Array.from(sums.keys())
@@ -182,10 +171,10 @@ export function cashFlowPoints(
 ): MonthlyCashFlowPoint[] {
   // Index only the requested months, then aggregate the ledger once rather than
   // rescanning the full transaction list for each point in the chart.
-  const requested = new Map<string, { month: YearMonth; incomePaise: number; expensePaise: number; refundsPaise: number }>();
+  const requested = new Map<string, { month: YearMonth; incomePaise: number; expensePaise: number }>();
   for (const month of months) {
     const key = `${month.year}-${month.month}`;
-    if (!requested.has(key)) requested.set(key, { month, incomePaise: 0, expensePaise: 0, refundsPaise: 0 });
+    if (!requested.has(key)) requested.set(key, { month, incomePaise: 0, expensePaise: 0 });
   }
 
   for (const txn of transactions) {
@@ -195,7 +184,6 @@ export function cashFlowPoints(
     if (!bucket) continue;
     if (txn.flags.countsAsIncome) bucket.incomePaise = saturatingAdd(bucket.incomePaise, txn.amountPaise);
     if (txn.flags.countsAsConsumptionExpense) bucket.expensePaise = saturatingAdd(bucket.expensePaise, txn.amountPaise);
-    if (txn.flags.reducesConsumptionExpense) bucket.refundsPaise = saturatingAdd(bucket.refundsPaise, txn.amountPaise);
   }
 
   return months.map((month) => {
@@ -203,7 +191,7 @@ export function cashFlowPoints(
     return {
       month,
       incomePaise: bucket?.incomePaise ?? 0,
-      expensePaise: Math.max(0, (bucket?.expensePaise ?? 0) - (bucket?.refundsPaise ?? 0)),
+      expensePaise: bucket?.expensePaise ?? 0,
     };
   });
 }
