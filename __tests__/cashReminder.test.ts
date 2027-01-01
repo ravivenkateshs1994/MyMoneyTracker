@@ -92,6 +92,13 @@ describe("cash reminder schedule", () => {
       makeTxn({ id: "p1", amountPaise: 45_000 }),
       makeTxn({ id: "p2", amountPaise: 100_000 }),
       makeTxn({
+        id: "refund",
+        amountPaise: 75_000,
+        transactionType: "Refund",
+        direction: "credit",
+        flags: { ...emptyFlags(), reducesConsumptionExpense: true },
+      }),
+      makeTxn({
         id: "inc",
         amountPaise: 500_000,
         transactionType: "Income",
