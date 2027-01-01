@@ -3761,3 +3761,17 @@ html[data-glass="true"] .pin-keypad button{background:rgba(255,255,255,.46);-web
   .pin-keypad { width: min(100%, 270px); gap: 9px; }
   .pin-keypad button { max-height: 68px; }
 }
+
+
+/* Secure startup state, shown while the session status is being checked. */
+.security-loading{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:var(--canvas);color:var(--ink)}
+.security-loading-mark{display:grid;place-items:center;width:54px;height:54px;margin-bottom:12px;border-radius:18px;background:var(--brand);color:#fff;font-size:16px;font-weight:850;letter-spacing:-.06em;box-shadow:0 8px 24px color-mix(in srgb,var(--brand) 22%,transparent)}
+.security-loading-spinner{width:24px;height:24px;border:2px solid var(--border);border-top-color:var(--brand-strong);border-radius:50%;animation:security-spin .8s linear infinite}
+.security-loading>p{margin:8px 0 0;color:var(--brand-strong);font-size:10px;font-weight:800;letter-spacing:.16em}
+.security-loading h1{margin:0;font-size:clamp(23px,5vw,28px);letter-spacing:-.04em}
+.security-loading-caption{color:var(--muted);font-size:13px}
+@keyframes security-spin{to{transform:rotate(360deg)}}
+/* Keep every PIN digit key truly circular at all viewport widths. */
+.pin-keypad{grid-template-columns:repeat(3, minmax(0, 1fr));justify-items:center}
+.pin-keypad button{width:clamp(64px, 20vw, 76px);height:clamp(64px, 20vw, 76px);min-width:0;aspect-ratio:1;max-height:none;border-radius:50%;padding:0;display:grid;place-items:center}
+@media(max-height:700px){.pin-keypad button{width:clamp(58px, 17vw, 68px);height:clamp(58px, 17vw, 68px)}}
