@@ -15,7 +15,7 @@ import type { MonthlyBudget, MonthlyFigures } from "../src/core/types";
 import { decemberFigures, makeTransaction, TestWorld, testDate } from "./support";
 
 describe("Planning and import", () => {
-  test("category totals use the inclusive date window and net refunds", () => {
+  test("category totals use the inclusive date window and keep refunds separate", () => {
     const before = makeTransaction({ paise: 9_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 11, 30) });
     const spend = makeTransaction({ paise: 5_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 1) });
     const refund = { ...makeTransaction({ paise: 1_000, type: "Refund", category: CategoryID.food, date: testDate(2026, 12, 2) }), linkedTransactionID: spend.id };
@@ -23,7 +23,7 @@ describe("Planning and import", () => {
     const after = makeTransaction({ paise: 8_000, type: "Expense", category: CategoryID.food, date: testDate(2026, 12, 4) });
 
     expect(categoryTotalsInDateRange([before, spend, refund, throughEnd, after], "2026-12-01", "2026-12-03")).toEqual([
-      { categoryID: CategoryID.food, name: "Food", paise: 4_000 },
+      { categoryID: CategoryID.food, name: "Food", paise: 5_000 },
       { categoryID: CategoryID.shopping, name: "Shopping", paise: 3_000 },
     ]);
   });
@@ -65,10 +65,10 @@ describe("Planning and import", () => {
     const rows = [income, expense, investment, pending, voided, card, settlement, withdrawal, refund];
     const figures = decemberFigures(rows, 9_000);
     expect(figures.incomePaise).toBe(100_000);
-    expect(figures.consumptionExpensePaise).toBe(55_000);
+    expect(figures.consumptionExpensePaise).toBe(60_000);
     expect(figures.investmentContributionPaise).toBe(10_000);
-    expect(figures.netCashFlowPaise).toBe(35_000);
-    expect(figures.savingsRateMilli).toBe(450);
+    expect(figures.netCashFlowPaise).toBe(30_000);
+    expect(figures.savingsRateMilli).toBe(400);
     expect(figures.availableBalancePaise).toBe(9_000);
     expect(figures.bankCashFlowPaise).toBe(100_000 - 40_000 - 10_000 + 5_000 - 20_000 - 30_000);
     expect(decemberFigures(rows).availableBalancePaise).toBeNull();
