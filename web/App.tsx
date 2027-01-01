@@ -83,7 +83,7 @@ export default function App() {
   const [unlocked, setUnlocked] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [pinConfigured, setPinConfigured] = useState(false);
-  const [pinPassed, setPinPassed] = useState(false);
+  const [pinPassed, setPinPassed] = useState(() => window.sessionStorage.getItem("mmt-pin-unlocked") === "1");
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -97,7 +97,7 @@ export default function App() {
         setUnlocked(status.unlocked);
         setUsername(status.username);
         setPinConfigured(Boolean(status.pinConfigured));
-        setPinPassed(false);
+        setPinPassed(status.unlocked && window.sessionStorage.getItem("mmt-pin-unlocked") === "1");
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
@@ -114,7 +114,7 @@ export default function App() {
     if (!unlocked || !pinPassed) return;
     let timer = 0;
     let lastActivity = Date.now();
-    const lock = () => { window.clearTimeout(timer); setPinPassed(false); };
+    const lock = () => { window.clearTimeout(timer); window.sessionStorage.removeItem("mmt-pin-unlocked"); setPinPassed(false); };
     const schedule = () => {
       window.clearTimeout(timer);
       lastActivity = Date.now();
@@ -164,10 +164,10 @@ export default function App() {
     <div className="pin-lock-backdrop">
       <div className="pin-lock-backdrop-background" aria-hidden="true" inert>
         {session?.state.settings.onboardingComplete
-          ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { setPinPassed(false); }} />
+          ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { window.sessionStorage.removeItem("mmt-pin-unlocked"); setPinPassed(false); }} />
           : <LedgerSkeleton label="MoneyTracker locked" />}
       </div>
-      <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => setPinPassed(true)} onSetup={() => { setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
+      <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => { window.sessionStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.sessionStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.sessionStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
     </div>
   );
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
@@ -183,7 +183,7 @@ export default function App() {
       />
     );
   }
-  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { await lockApp(); setPinPassed(false); }} />;
+  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { window.sessionStorage.removeItem("mmt-pin-unlocked"); await lockApp(); setPinPassed(false); }} />;
 }
 
 
