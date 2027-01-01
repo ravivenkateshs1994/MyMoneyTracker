@@ -27,9 +27,7 @@ export function monthPace(
   const todayDay = inMonth ? today.day : daysInMonth;
   const cumulative = Array.from({ length: daysInMonth }, () => 0);
   const dailySpent = new Array<number>(daysInMonth).fill(0);
-  const dailyRefunds = new Array<number>(daysInMonth).fill(0);
   let spentPaise = 0;
-  let refunds = 0;
   for (const txn of transactions) {
     if (!affectsTotals(txn) || !yearMonthContains(month, txn.transactionDate)) continue;
     const txnDay = indiaParts(txn.transactionDate).day - 1;
@@ -38,24 +36,19 @@ export function monthPace(
       dailySpent[txnDay] += txn.amountPaise;
       spentPaise += txn.amountPaise;
     }
-    if (txn.flags.reducesConsumptionExpense) {
-      dailyRefunds[txnDay] += txn.amountPaise;
-      refunds += txn.amountPaise;
-    }
   }
   let running = 0;
   for (let day = 0; day < daysInMonth; day += 1) {
-    running += Math.max(0, dailySpent[day] - dailyRefunds[day]);
+    running += dailySpent[day];
     cumulative[day] = running;
   }
-  const netSpent = Math.max(0, spentPaise - refunds);
   const elapsed = Math.max(1, todayDay);
-  const projectedPaise = Math.trunc((netSpent * daysInMonth) / elapsed);
+  const projectedPaise = Math.trunc((spentPaise * daysInMonth) / elapsed);
   const remainingDays = Math.max(1, daysInMonth - todayDay + 1);
-  const remainingBudget = budgetPaise == null ? null : budgetPaise - netSpent;
+  const remainingBudget = budgetPaise == null ? null : budgetPaise - spentPaise;
   const dailyAllowancePaise = remainingBudget == null ? null : Math.trunc(Math.max(0, remainingBudget) / remainingDays);
   return {
-    spentPaise: netSpent,
+    spentPaise,
     budgetPaise,
     projectedPaise,
     dailyAllowancePaise,
@@ -90,10 +83,8 @@ export function salaryCyclePace(
 ): SalaryCyclePace {
   const cumulative = Array.from({ length: cycle.days }, () => 0);
   const dailySpent = new Array<number>(cycle.days).fill(0);
-  const dailyRefunds = new Array<number>(cycle.days).fill(0);
   const cycleStartDay = startOfIndiaDay(cycle.startIso);
   let spentPaise = 0;
-  let refundsPaise = 0;
 
   // Aggregate the cycle in one pass instead of rescanning every transaction
   // twice for every day. This keeps the result identical while reducing the
@@ -107,28 +98,22 @@ export function salaryCyclePace(
       dailySpent[offset] += txn.amountPaise;
       spentPaise += txn.amountPaise;
     }
-    if (txn.flags.reducesConsumptionExpense) {
-      dailyRefunds[offset] += txn.amountPaise;
-      refundsPaise += txn.amountPaise;
-    }
   }
 
   let running = 0;
   for (let offset = 0; offset < cycle.days; offset += 1) {
-    running += Math.max(0, dailySpent[offset] - dailyRefunds[offset]);
+    running += dailySpent[offset];
     cumulative[offset] = running;
   }
-  const netSpent = spentPaise - refundsPaise;
-  const net = Math.max(0, netSpent);
   const rawOffset = Math.round((startOfIndiaDay(todayIso) - startOfIndiaDay(cycle.startIso)) / 86_400_000) + 1;
   const todayOffset = Math.min(cycle.days, Math.max(1, rawOffset));
   const elapsed = rawOffset < 1 ? 1 : Math.min(cycle.days, Math.max(1, rawOffset));
-  const projectedPaise = Math.trunc((net * cycle.days) / elapsed);
+  const projectedPaise = Math.trunc((spentPaise * cycle.days) / elapsed);
   const remainingDays = Math.max(1, cycle.days - todayOffset + 1);
-  const remainingBudget = budgetPaise == null ? null : budgetPaise - net;
+  const remainingBudget = budgetPaise == null ? null : budgetPaise - spentPaise;
   const dailyAllowancePaise = remainingBudget == null ? null : Math.trunc(Math.max(0, remainingBudget) / remainingDays);
   return {
-    spentPaise: net,
+    spentPaise,
     budgetPaise,
     projectedPaise,
     dailyAllowancePaise,
@@ -143,13 +128,9 @@ export function salaryCyclePace(
 
 export function spentOnDay(transactions: Transaction[], iso: string): number {
   const day = startOfIndiaDay(iso);
-  const spent = transactions
+  return transactions
     .filter((txn) => affectsTotals(txn) && txn.flags.countsAsConsumptionExpense && startOfIndiaDay(txn.transactionDate) === day)
     .reduce((sum, txn) => sum + txn.amountPaise, 0);
-  const refunds = transactions
-    .filter((txn) => affectsTotals(txn) && txn.flags.reducesConsumptionExpense && startOfIndiaDay(txn.transactionDate) === day)
-    .reduce((sum, txn) => sum + txn.amountPaise, 0);
-  return Math.max(0, spent - refunds);
 }
 
 export function weekDays(todayIso: string): string[] {
