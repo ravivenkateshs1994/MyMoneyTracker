@@ -1244,16 +1244,6 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     }
     return totals;
   }, [savingsTransactions]);
-  const dailyGrossSpend = useMemo(() => {
-    const totals = new Map<number, number>();
-    for (const txn of savingsTransactions) {
-      if (!affectsTotals(txn)) continue;
-      if (!txn.flags.countsAsConsumptionExpense && txn.transactionType !== "Expense") continue;
-      const day = startOfIndiaDay(txn.transactionDate);
-      totals.set(day, (totals.get(day) ?? 0) + Math.abs(txn.amountPaise));
-    }
-    return totals;
-  }, [savingsTransactions]);
   const transactions = useMemo(
     () => savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed"),
     [savingsTransactions],
