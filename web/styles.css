@@ -3775,3 +3775,16 @@ html[data-glass="true"] .pin-keypad button{background:rgba(255,255,255,.46);-web
 .pin-keypad{grid-template-columns:repeat(3, minmax(0, 1fr));justify-items:center}
 .pin-keypad button{width:clamp(64px, 20vw, 76px);height:clamp(64px, 20vw, 76px);min-width:0;aspect-ratio:1;max-height:none;border-radius:50%;padding:0;display:grid;place-items:center}
 @media(max-height:700px){.pin-keypad button{width:clamp(58px, 17vw, 68px);height:clamp(58px, 17vw, 68px)}}
+
+
+/* PIN keypad: keep keys visually steady while entering digits. */
+.pin-keypad button:hover:not(:disabled),
+.pin-keypad button:active:not(:disabled) {
+  transform: none;
+  border-color: var(--border);
+  background: var(--surface-muted);
+  box-shadow: inset 0 1px 0 #fff8,0 3px 8px #0c2f4508;
+}
+.pin-keypad button:focus:not(:focus-visible) {
+  outline: none;
+}
