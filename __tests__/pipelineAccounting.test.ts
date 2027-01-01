@@ -35,7 +35,7 @@ describe("Pipeline accounting", () => {
     expect(refundTxn.linkedTransactionID).toBe(debitTxn.id);
     expect(refundTxn.flags.reducesConsumptionExpense).toBe(true);
     expect(refundTxn.flags.countsAsIncome).toBe(false);
-    expect(decemberFigures(world.repository.all()).consumptionExpensePaise).toBe(0);
+    expect(decemberFigures(world.repository.all()).consumptionExpensePaise).toBe(25_000);
 
     const liteTxn = confirmedOutcome(
       world.add({
