@@ -47,7 +47,11 @@ export class LedgerSession {
   }
 
   static async open(forceRefresh = false): Promise<LedgerSession> {
-    const state = await loadLedger(forceRefresh);
+    return LedgerSession.fromState(await loadLedger(forceRefresh));
+  }
+
+  /** Build the app session from data returned by an already-authenticated request. */
+  static async fromState(state: PersonalLedgerState): Promise<LedgerSession> {
     const session = new LedgerSession(state);
     const carriedBudget = carriedForwardBudget(session.state.budgets, yearMonthContaining(nowIso()));
     if (carriedBudget) session.state.budgets.push(carriedBudget);
