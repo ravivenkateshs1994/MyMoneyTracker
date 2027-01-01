@@ -206,6 +206,7 @@ function PinLockScreen({ configured, username, loading = false, onUnlock, onSetu
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(loading);
+  useEffect(() => { if (!loading) setBusy(false); }, [loading]);
   const submit = async (value: string) => {
     setPin(value);
     if (value.length !== 6 || busy) return;
