@@ -33,8 +33,7 @@ import {
   findUserByUsername,
   hasAnyUser,
   readLedger,
-  readPin,
-  writePin,
+  writeUserPin,
   updateUserPassword,
   updateUserTotp,
   upsertPushSubscription,
@@ -209,7 +208,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         unlocked: userExists && user != null,
         username: user?.username ?? null,
         mfaEnabled: Boolean(user?.totp_enabled && user?.totp_secret),
-        pinConfigured: Boolean(await readPin()),
+        pinConfigured: Boolean(user?.pin_salt_hex && user.pin_hash_hex && user.pin_iterations),
         storage: "supabase",
       });
       return true;
@@ -220,8 +219,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (!user) { send(res, 401, { error: "Sign in first." }); return true; }
       const body = (await readJsonBody(req)) as { pin?: string };
       if (!validPin(body.pin ?? "")) { send(res, 400, { error: "Choose a PIN with 4 to 12 digits." }); return true; }
-      if (await readPin()) { send(res, 409, { error: "A PIN is already configured." }); return true; }
-      await writePin(await hashPin(body.pin!));
+      if (user.pin_salt_hex && user.pin_hash_hex && user.pin_iterations) { send(res, 409, { error: "A PIN is already configured." }); return true; }
+      await writeUserPin(user.username, await hashPin(body.pin!));
       send(res, 200, { ok: true }); return true;
     }
 
@@ -231,7 +230,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const key = `pin:${user.username}`;
       if (await rejectIfLocked(res, key)) return true;
       const body = (await readJsonBody(req)) as { pin?: string };
-      const record = await readPin();
+      const record = user.pin_salt_hex && user.pin_hash_hex && user.pin_iterations
+        ? { saltHex: user.pin_salt_hex, hashHex: user.pin_hash_hex, iterations: user.pin_iterations }
+        : null;
       if (!record || !validPin(body.pin ?? "") || !(await pinMatches(body.pin ?? "", record))) {
         await throttle.recordFailure(key);
         send(res, 401, { error: "Incorrect PIN." }); return true;
