@@ -21,7 +21,14 @@ function matchesIngestDuplicate(existing: Transaction, parsed: ParsedIngestPayme
 
   const existingReference = normalizedReference(existing.bankReferenceID);
   const incomingReference = normalizedReference(parsed.referenceID);
-  if (!existingReference || existingReference !== incomingReference) return false;
+  // Conflicting references always identify different payments. When both sides
+  // have the same reference, allow second-level timestamp differences within a minute.
+  if (existingReference && incomingReference && existingReference !== incomingReference) return false;
+  if (existingTs === parsedTs) return true;
+
+  // Some bank emails omit the reference that was present in the SMS (or vice versa).
+  // In that case, only an exact timestamp is safe enough to deduplicate.
+  if (!existingReference || !incomingReference) return false;
 
   // SMS notes preserve whether older transactions included an explicit time.
   const existingTimeKnown = existing.notes == null || hasExplicitTime(existing.notes);
