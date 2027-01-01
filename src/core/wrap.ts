@@ -31,10 +31,8 @@ export function weeklyWrap(transactions: Transaction[], weekAnchorIso: string, c
   const current = transactions.filter((txn) => affectsTotals(txn) && inRange(txn.transactionDate, start, end));
   const previous = transactions.filter((txn) => affectsTotals(txn) && inRange(txn.transactionDate, previousStart, previousEnd));
   const spentPaise = current.filter((txn) => txn.flags.countsAsConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
-  const refunds = current.filter((txn) => txn.flags.reducesConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
   const incomePaise = current.filter((txn) => txn.flags.countsAsIncome).reduce((sum, txn) => sum + txn.amountPaise, 0);
   const previousSpent = previous.filter((txn) => txn.flags.countsAsConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
-  const previousRefunds = previous.filter((txn) => txn.flags.reducesConsumptionExpense).reduce((sum, txn) => sum + txn.amountPaise, 0);
   const byCategory = new Map<string, number>();
   for (const txn of current.filter((item) => item.flags.countsAsConsumptionExpense && item.categoryID != null)) {
     byCategory.set(txn.categoryID!, (byCategory.get(txn.categoryID!) ?? 0) + txn.amountPaise);
@@ -50,9 +48,9 @@ export function weeklyWrap(transactions: Transaction[], weekAnchorIso: string, c
   return {
     startIso,
     endIso,
-    spentPaise: Math.max(0, spentPaise - refunds),
+    spentPaise,
     incomePaise,
-    previousSpentPaise: Math.max(0, previousSpent - previousRefunds),
+    previousSpentPaise: previousSpent,
     topCategoryName,
     topCategoryPaise,
     transactionCount: current.length,
