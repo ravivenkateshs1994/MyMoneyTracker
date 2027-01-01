@@ -52,6 +52,16 @@ type PayFilter = "all" | "spent" | "received";
 
 const PLAN_SUBPAGES = new Set<PlanPage>(["budget", "import", "settings"]);
 
+function restorePinUnlockAfterReload(): boolean {
+  const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const isReload = navigation?.type === "reload";
+  if (!isReload) {
+    window.localStorage.removeItem("mmt-pin-unlocked");
+    return false;
+  }
+  return window.localStorage.getItem("mmt-pin-unlocked") === "1";
+}
+
 function routeFromPath(pathname: string): { tab: Tab; planPage: PlanPage } {
   const parts = pathname.replace(/^\/+|\/+$/g, "").toLowerCase().split("/").filter(Boolean);
   const head = parts[0] ?? "";
@@ -85,7 +95,7 @@ export default function App() {
   const [pinConfigured, setPinConfigured] = useState(false);
   // Keep the PIN unlock across a page refresh in the current browser session.
   // Explicit lock, sign-out, and inactivity timeout still clear this marker.
-  const [pinPassed, setPinPassed] = useState(() => window.localStorage.getItem("mmt-pin-unlocked") === "1");
+  const [pinPassed, setPinPassed] = useState(restorePinUnlockAfterReload);
   const [session, setSession] = useState<LedgerSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -99,7 +109,7 @@ export default function App() {
         setUnlocked(status.unlocked);
         setUsername(status.username);
         setPinConfigured(Boolean(status.pinConfigured));
-        setPinPassed(status.unlocked && Boolean(status.pinConfigured) && window.localStorage.getItem("mmt-pin-unlocked") === "1");
+        setPinPassed(status.unlocked && Boolean(status.pinConfigured) && restorePinUnlockAfterReload());
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
@@ -115,8 +125,14 @@ export default function App() {
   useEffect(() => {
     if (!unlocked || !pinPassed) return;
     let timer = 0;
+    let hiddenTimer = 0;
     let lastActivity = Date.now();
-    const lock = () => { window.clearTimeout(timer); window.localStorage.removeItem("mmt-pin-unlocked"); setPinPassed(false); };
+    const lock = () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(hiddenTimer);
+      window.localStorage.removeItem("mmt-pin-unlocked");
+      setPinPassed(false);
+    };
     const schedule = () => {
       window.clearTimeout(timer);
       lastActivity = Date.now();
@@ -133,18 +149,27 @@ export default function App() {
     const activityEvents = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
     activityEvents.forEach((name) => window.addEventListener(name, schedule, { passive: true }));
     const onVisibilityChange = () => {
-      // Only evaluate the lock when the page is becoming hidden. A visibility
-      // transition back to visible can happen during refresh/restore and must
-      // not trigger the "Immediately" lock on its own.
-      if (document.visibilityState === "hidden") check();
+      if (document.visibilityState === "hidden") {
+        // Defer briefly: browsers also emit "hidden" as part of a reload.
+        // pagehide cancels this pending lock during navigation; backgrounding
+        // a tab does not, so the immediate-lock setting still takes effect.
+        window.clearTimeout(hiddenTimer);
+        hiddenTimer = window.setTimeout(check, 250);
+      } else {
+        window.clearTimeout(hiddenTimer);
+      }
     };
+    const onPageHide = () => window.clearTimeout(hiddenTimer);
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("mmt-idle-lock-change", onSettingsChange);
     schedule();
     return () => {
       window.clearTimeout(timer);
+      window.clearTimeout(hiddenTimer);
       activityEvents.forEach((name) => window.removeEventListener(name, schedule));
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("mmt-idle-lock-change", onSettingsChange);
     };
   }, [unlocked, pinPassed, idleLockMs]);
