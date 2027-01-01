@@ -1,3 +1,5 @@
+import type { PersonalLedgerState } from "../src/core/types";
+
 export interface LocalStatus {
   userExists: boolean;
   unlocked: boolean;
@@ -122,15 +124,16 @@ export async function setupPin(pin: string): Promise<void> {
   );
 }
 
-export async function verifyPin(pin: string): Promise<void> {
-  await parse(
+export async function verifyPin(pin: string): Promise<PersonalLedgerState> {
+  const result = (await parse(
     await fetch("/api/pin/verify", {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pin }),
     }),
-  );
+  )) as { ok: boolean; ledger: PersonalLedgerState };
+  return result.ledger;
 }
 
 export async function lockApp(signOut = false): Promise<void> {

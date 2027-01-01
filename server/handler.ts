@@ -238,7 +238,10 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         send(res, 401, { error: "Incorrect PIN." }); return true;
       }
       await throttle.clear(key);
-      send(res, 200, { ok: true }); return true;
+      // Return the initial ledger with the successful PIN response so the
+      // client does not wait for a second authenticated request to open the app.
+      const ledger = await readLedger();
+      send(res, 200, { ok: true, ledger }); return true;
     }
 
     if (url.pathname === "/api/register" && req.method === "POST") {

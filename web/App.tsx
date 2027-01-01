@@ -8,7 +8,7 @@ import { monthPace, weekDays } from "../src/core/pace";
 import { budgetProgress, buildSalaryCycleHistory, cashFlowPoints, cashWalletSummary, categoryTotals, categoryTotalsInDateRange, computeSalaryRunway, summarizeMonth } from "../src/core/planning";
 import { equalShares, splitBalances } from "../src/core/splits";
 import { parseTypedPayment } from "../src/core/typedEntry";
-import { affectsTotals, type CreditCardAccount, type PaymentMethod, type Transaction, type TransactionType } from "../src/core/types";
+import { affectsTotals, type CreditCardAccount, type PaymentMethod, type PersonalLedgerState, type Transaction, type TransactionType } from "../src/core/types";
 import { methodSpend, weeklyWrap } from "../src/core/wrap";
 import { exportTransactionsCSV, readyRowNumbers } from "../src/data/csv";
 import { commitStatementFile, detectCardStatementInfo, previewStatementFile, type CardStatementInfo } from "../src/data/statements";
@@ -116,11 +116,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!unlocked || !pinPassed) return;
+    if (!unlocked || !pinPassed || session) return;
     LedgerSession.open()
       .then(setSession)
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
-  }, [unlocked, pinPassed]);
+  }, [unlocked, pinPassed, session]);
 
   useEffect(() => {
     if (!unlocked || !pinPassed) return;
@@ -190,7 +190,7 @@ export default function App() {
           ? <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); setPinPassed(false); }} />
           : <LedgerSkeleton label="MoneyTracker locked" />}
       </div>
-      <PinLockScreen configured={pinConfigured} username={username} onUnlock={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
+      <PinLockScreen configured={pinConfigured} username={username} onUnlock={(state) => { setSession(new LedgerSession(state)); window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />
     </div>
   );
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
@@ -210,7 +210,7 @@ export default function App() {
 }
 
 
-function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: { configured: boolean; username: string | null; onUnlock: () => void; onSetup: () => void; onSignOut: () => Promise<void> }) {
+function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: { configured: boolean; username: string | null; onUnlock: (state: PersonalLedgerState) => void; onSetup: () => void; onSignOut: () => Promise<void> }) {
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -219,7 +219,7 @@ function PinLockScreen({ configured, username, onUnlock, onSetup, onSignOut }: {
     setPin(value);
     if (value.length !== 6 || busy) return;
     setBusy(true); setError("");
-    try { if (configured) { await verifyPin(value); onUnlock(); } else if (!confirm) { setConfirm(value); setPin(""); setError("Enter the PIN again to confirm."); } else if (confirm !== value) { setConfirm(""); setPin(""); setError("PINs did not match. Start again."); } else { await setupPin(value); onSetup(); } }
+    try { if (configured) { const ledger = await verifyPin(value); onUnlock(ledger); } else if (!confirm) { setConfirm(value); setPin(""); setError("Enter the PIN again to confirm."); } else if (confirm !== value) { setConfirm(""); setPin(""); setError("PINs did not match. Start again."); } else { await setupPin(value); onSetup(); } }
     catch (e) { setPin(""); setError(e instanceof Error ? e.message : "PIN verification failed."); }
     finally { setBusy(false); }
   };
