@@ -35,7 +35,7 @@ export function accountingFlags(
     case "Refund":
       return { ...emptyFlags(), reducesConsumptionExpense: true, householdCashFlowPaise: bankImpact(method, amountPaise) };
     case "Reversal":
-      return emptyFlags();
+      return { ...emptyFlags(), householdCashFlowPaise: bankImpact(method, amountPaise) };
   }
 }
 
