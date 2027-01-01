@@ -18,6 +18,12 @@ describe("weekly wrap", () => {
         date: testDate(2027, 1, 2),
       }),
       makeTransaction({
+        paise: 900,
+        type: "Refund",
+        category: CategoryID.food,
+        date: testDate(2026, 12, 31),
+      }),
+      makeTransaction({
         paise: 5_000,
         type: "Income",
         category: CategoryID.income,
