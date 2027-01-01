@@ -9,13 +9,19 @@ create table if not exists public.mymoneytracker_users (
   totp_secret text,
   totp_enabled boolean not null default false,
   session_version integer not null default 1,
+  pin_salt_hex text,
+  pin_hash_hex text,
+  pin_iterations integer,
   created_at timestamptz not null default now()
 );
 
 alter table public.mymoneytracker_users
   add column if not exists totp_secret text,
   add column if not exists totp_enabled boolean not null default false,
-  add column if not exists session_version integer not null default 1;
+  add column if not exists session_version integer not null default 1,
+  add column if not exists pin_salt_hex text,
+  add column if not exists pin_hash_hex text,
+  add column if not exists pin_iterations integer;
 
 create table if not exists public.mymoneytracker (
   id smallint primary key check (id = 1),
