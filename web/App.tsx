@@ -1250,6 +1250,16 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     }
     return totals;
   }, [savingsTransactions]);
+  const dailyGrossSpend = useMemo(() => {
+    const totals = new Map<number, number>();
+    for (const txn of savingsTransactions) {
+      if (!affectsTotals(txn)) continue;
+      if (!txn.flags.countsAsConsumptionExpense && txn.transactionType !== "Expense") continue;
+      const day = startOfIndiaDay(txn.transactionDate);
+      totals.set(day, (totals.get(day) ?? 0) + Math.abs(txn.amountPaise));
+    }
+    return totals;
+  }, [savingsTransactions]);
   const transactions = useMemo(
     () => savingsTransactions.filter((txn) => txn.reviewStatus === "confirmed"),
     [savingsTransactions],
@@ -1265,7 +1275,9 @@ function HomeScreen({ session, username, refresh, onReload, onNotify, onAdd, onO
     () => monthPace(savingsTransactions, month, viewingToday ? today : focusIso, budgetLimitPaise),
     [savingsTransactions, month.year, month.month, viewingToday, todayDay, focusIso, budgetLimitPaise],
   );
-  const daySpend = Math.max(0, dailyNetSpend.get(startOfIndiaDay(focusIso)) ?? 0);
+  // The "You spent" headline is gross spending; refunds are shown separately
+  // and must not cancel today's purchase total.
+  const daySpend = dailyGrossSpend.get(startOfIndiaDay(focusIso)) ?? 0;
   const sbBalance = useMemo(() => session.savingsBalanceAvailable(), [session, session.state.transactions, session.state.savingsStartingBalance]);
   const incomeLeftPaise = figures.incomePaise - figures.consumptionExpensePaise;
   const incomeDailyAllowancePaise = figures.incomePaise > 0
