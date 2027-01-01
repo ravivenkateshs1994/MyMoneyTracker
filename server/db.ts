@@ -18,6 +18,9 @@ export interface UserRow {
   totp_secret: string | null;
   totp_enabled: boolean;
   session_version: number;
+  pin_salt_hex: string | null;
+  pin_hash_hex: string | null;
+  pin_iterations: number | null;
 }
 
 interface TrackerRow {
@@ -93,16 +96,15 @@ export async function readPin(): Promise<PinRecord | null> {
   return { saltHex: row.pin_salt_hex, hashHex: row.pin_hash_hex, iterations: row.pin_iterations };
 }
 
-export async function writePin(pin: PinRecord): Promise<void> {
-  const row = await readRow();
-  const { error } = await supabase().from("mymoneytracker").upsert({
-    id: ROW_ID,
-    ledger: row?.ledger ?? emptyLedger(new Date().toISOString()),
-    pin_salt_hex: pin.saltHex,
-    pin_hash_hex: pin.hashHex,
-    pin_iterations: pin.iterations,
-    updated_at: new Date().toISOString(),
-  });
+export async function writeUserPin(username: string, pin: PinRecord): Promise<void> {
+  const { error } = await supabase()
+    .from("mymoneytracker_users")
+    .update({
+      pin_salt_hex: pin.saltHex,
+      pin_hash_hex: pin.hashHex,
+      pin_iterations: pin.iterations,
+    })
+    .eq("username", username.trim().toLowerCase());
   if (error) throw new Error(`Supabase could not save the PIN: ${error.message}`);
 }
 
@@ -115,7 +117,7 @@ export async function hasAnyUser(): Promise<boolean> {
 }
 
 const USER_COLUMNS =
-  "id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled, session_version";
+  "id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled, session_version, pin_salt_hex, pin_hash_hex, pin_iterations";
 const USER_COLUMNS_LEGACY =
   "id, username, password_salt_hex, password_hash_hex, password_iterations, totp_secret, totp_enabled";
 
@@ -124,6 +126,9 @@ function normalizeUserRow(row: Partial<UserRow> | null): UserRow | null {
   return {
     ...(row as UserRow),
     session_version: typeof row.session_version === "number" && row.session_version >= 1 ? row.session_version : 1,
+    pin_salt_hex: row.pin_salt_hex ?? null,
+    pin_hash_hex: row.pin_hash_hex ?? null,
+    pin_iterations: row.pin_iterations ?? null,
   };
 }
 
