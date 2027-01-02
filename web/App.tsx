@@ -198,7 +198,7 @@ export default function App() {
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   // Resolve the persisted auth/PIN state before choosing a gate. Rendering the PIN screen
   // as a loading placeholder causes a visible lock-screen flash on every hard refresh.
-  if (!ready) return <LedgerSkeleton label="Checking secure access" />;
+  if (!ready) return <><LedgerSkeleton label="Checking secure access" /><PinLockScreen configured={false} username={null} loading onUnlock={() => undefined} onSetup={() => undefined} onSignOut={async () => undefined} /></>;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
@@ -207,7 +207,7 @@ export default function App() {
     refresh();
   };
   const pinScreen = <PinLockScreen configured={pinConfigured} username={username} onUnlock={(state) => { setSession(new LedgerSession(state)); window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
-  if (!pinPassed) return session ? <><Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { if (session.isDemo) return; window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(); setPinPassed(false); }} />{pinScreen}</> : pinScreen;
+  if (!pinPassed) return session ? <><Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { if (session.isDemo) return; window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(); setPinPassed(false); }} />{pinScreen}</> : <><LedgerSkeleton label="Securing your session" />{pinScreen}</>;
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
