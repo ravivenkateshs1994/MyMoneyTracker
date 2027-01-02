@@ -103,13 +103,23 @@ export default function App() {
   const refresh = () => setTick((value) => value + 1);
 
   useEffect(() => {
+    const onDemoModeChange = (event: Event) => {
+      const enabled = (event as CustomEvent<boolean>).detail;
+      if (enabled) setPinPassed(true);
+      else setPinPassed(false);
+    };
+    window.addEventListener("mmt-demo-mode-change", onDemoModeChange);
+    return () => window.removeEventListener("mmt-demo-mode-change", onDemoModeChange);
+  }, []);
+
+  useEffect(() => {
     localStatus()
       .then((status) => {
         setUserExists(status.userExists);
         setUnlocked(status.unlocked);
         setUsername(status.username);
         setPinConfigured(Boolean(status.pinConfigured));
-        setPinPassed(status.unlocked && Boolean(status.pinConfigured) && restorePinUnlockAfterReload());
+        setPinPassed(status.unlocked && (window.localStorage.getItem("mmt-demo-mode") === "1" || (Boolean(status.pinConfigured) && restorePinUnlockAfterReload())));
         setReady(true);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "The server is not reachable."));
@@ -118,12 +128,21 @@ export default function App() {
   useEffect(() => {
     if (!unlocked || !pinPassed || session) return;
     LedgerSession.open()
-      .then(setSession)
+      .then((opened) => {
+        setSession(opened);
+        if (opened.isDemo) {
+          window.localStorage.setItem("mmt-demo-mode", "1");
+          setPinPassed(true);
+        } else if (window.localStorage.getItem("mmt-demo-mode") === "1") {
+          window.localStorage.removeItem("mmt-demo-mode");
+          setPinPassed(false);
+        }
+      })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
   }, [unlocked, pinPassed, session]);
 
   useEffect(() => {
-    if (!unlocked || !pinPassed) return;
+    if (!unlocked || !pinPassed || session?.isDemo) return;
     let timer = 0;
     let hiddenTimer = 0;
     let lastActivity = Date.now();
@@ -172,7 +191,7 @@ export default function App() {
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("mmt-idle-lock-change", onSettingsChange);
     };
-  }, [unlocked, pinPassed, idleLockMs]);
+  }, [unlocked, pinPassed, idleLockMs, session?.isDemo]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
   if (!ready) return <PinLockScreen configured username={null} loading onUnlock={() => undefined} onSetup={() => undefined} onSignOut={async () => undefined} />;
@@ -197,7 +216,7 @@ export default function App() {
       />
     );
   }
-  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(); setPinPassed(false); }} />;
+  return <Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { if (session.isDemo) return; window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(); setPinPassed(false); }} />;
 }
 
 
@@ -1121,6 +1140,8 @@ function Shell({ session, username, tick, refresh, onReload, onLock }: { session
               type="button"
               onClick={async () => {
                 session.setDemoMode(false);
+                window.localStorage.removeItem("mmt-demo-mode");
+                window.dispatchEvent(new CustomEvent("mmt-demo-mode-change", { detail: false }));
                 await session.persist();
                 refresh();
                 notify("Demo mode off · showing your MoneyTracker data");
@@ -4383,6 +4404,9 @@ function SettingsForm({
             checked={session.isDemo}
             onChange={(event) => {
               session.setDemoMode(event.target.checked);
+              if (event.target.checked) window.localStorage.setItem("mmt-demo-mode", "1");
+              else window.localStorage.removeItem("mmt-demo-mode");
+              window.dispatchEvent(new CustomEvent("mmt-demo-mode-change", { detail: event.target.checked }));
               // Switch instantly, then save in the background (same pattern as liquid glass above).
               refresh();
               void session.persist();
