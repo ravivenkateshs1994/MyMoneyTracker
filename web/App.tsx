@@ -126,7 +126,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!unlocked || !pinPassed || session) return;
+    // Load the authenticated ledger behind the blurred PIN overlay. The overlay
+    // keeps its contents obscured until the user unlocks the app.
+    if (!unlocked || session) return;
     LedgerSession.open()
       .then((opened) => {
         setSession(opened);
@@ -139,7 +141,7 @@ export default function App() {
         }
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "MoneyTracker could not be opened."));
-  }, [unlocked, pinPassed, session]);
+  }, [unlocked, session]);
 
   useEffect(() => {
     if (!unlocked || !pinPassed || session?.isDemo) return;
@@ -194,7 +196,9 @@ export default function App() {
   }, [unlocked, pinPassed, idleLockMs, session?.isDemo]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
-  if (!ready) return <PinLockScreen configured username={null} loading onUnlock={() => undefined} onSetup={() => undefined} onSignOut={async () => undefined} />;
+  // Resolve the persisted auth/PIN state before choosing a gate. Rendering the PIN screen
+  // as a loading placeholder causes a visible lock-screen flash on every hard refresh.
+  if (!ready) return <LedgerSkeleton label="Checking secure access" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
@@ -202,7 +206,8 @@ export default function App() {
     setSession(fresh);
     refresh();
   };
-  if (!pinPassed) return <PinLockScreen configured={pinConfigured} username={username} onUnlock={(state) => { setSession(new LedgerSession(state)); window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
+  const pinScreen = <PinLockScreen configured={pinConfigured} username={username} onUnlock={(state) => { setSession(new LedgerSession(state)); window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinPassed(true); }} onSetup={() => { window.localStorage.setItem("mmt-pin-unlocked", "1"); setPinConfigured(true); setPinPassed(true); }} onSignOut={async () => { window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(true); setUnlocked(false); setPinPassed(false); setSession(null); }} />;
+  if (!pinPassed) return session ? <><Shell session={session} username={username} tick={tick} refresh={refresh} onReload={reloadLedger} onLock={async () => { if (session.isDemo) return; window.localStorage.removeItem("mmt-pin-unlocked"); await lockApp(); setPinPassed(false); }} />{pinScreen}</> : pinScreen;
   if (!session) return <LedgerSkeleton label="Syncing MoneyTracker" />;
   if (!session.state.settings.onboardingComplete) {
     return (
