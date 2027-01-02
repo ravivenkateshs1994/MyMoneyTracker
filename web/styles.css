@@ -3800,3 +3800,21 @@ html[data-glass="true"] .pin-keypad button{background:rgba(255,255,255,.46);-web
   -webkit-backdrop-filter: blur(18px) saturate(125%) !important;
   backdrop-filter: blur(18px) saturate(125%) !important;
 }
+
+
+/* Cold-start only: keep the home placeholder visible under a blur until the PIN UI is ready. */
+.pin-lock-preparing {
+  position: relative;
+  min-height: 100dvh;
+  isolation: isolate;
+}
+.pin-lock-preparing::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  pointer-events: none;
+  background: rgba(238, 246, 248, .42);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  backdrop-filter: blur(18px) saturate(125%);
+}
