@@ -194,7 +194,9 @@ export default function App() {
   }, [unlocked, pinPassed, idleLockMs, session?.isDemo]);
 
   if (error) return <Gate><h1>App unavailable</h1><p>{error}</p></Gate>;
-  if (!ready) return <PinLockScreen configured username={null} loading onUnlock={() => undefined} onSetup={() => undefined} onSignOut={async () => undefined} />;
+  // Resolve the persisted auth/PIN state before choosing a gate. Rendering the PIN screen
+  // as a loading placeholder causes a visible lock-screen flash on every hard refresh.
+  if (!ready) return <LedgerSkeleton label="Checking secure access" />;
   if (!userExists) return <AuthScreen mode="register" onDone={() => { setUserExists(true); setUnlocked(true); setPinPassed(false); }} />;
   if (!unlocked) return <AuthScreen mode="login" onDone={() => { setUnlocked(true); setPinPassed(false); }} />;
   const reloadLedger = async () => {
