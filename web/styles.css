@@ -3792,3 +3792,11 @@ html[data-glass="true"] .pin-keypad button{background:rgba(255,255,255,.46);-web
 
 /* The lock screen is the startup surface, not a translucent overlay over dashboard content. */
 .pin-lock-screen{background:var(--canvas);backdrop-filter:none;-webkit-backdrop-filter:none}
+
+
+/* Always obscure the page beneath the PIN gate, including during startup. */
+.pin-lock-screen {
+  background: rgba(238, 246, 248, .56) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(125%) !important;
+  backdrop-filter: blur(18px) saturate(125%) !important;
+}
